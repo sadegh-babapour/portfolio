@@ -119,3 +119,52 @@
   .sp-pipeline .sp-bar { animation: none; }
   .sp-pipeline .sp-flow { display: none; }
 }
+
+/* Legal pages. */
+.sp-legal { max-width: 860px; padding-top: 2.5rem; padding-bottom: 3rem; }
+.sp-legal h1 { margin: 0; font-size: clamp(2.2rem, 5vw, 3rem); line-height: 1.15; }
+.sp-updated { margin: 0.5rem 0 1.5rem; color: var(--bq-muted); font-size: 0.9rem; }
+.sp-legal h2 { margin: 1.75rem 0 0.5rem; font-size: 1.4rem; }
+.sp-legal p { margin: 0 0 0.75rem; }
+
+/* Content pages (projects, résumé). */
+.sp-page { padding-top: 2.5rem; padding-bottom: 3rem; }
+.sp-page h1 { margin: 0; font-size: clamp(2.2rem, 5vw, 3rem); line-height: 1.15; }
+.sp-page .sp-lede { margin-top: 0.75rem; }
+.sp-access, .sp-notice { margin: 1rem 0 0; color: var(--bq-muted); font-size: 0.95rem; }
+.sp-access a { font-weight: 600; }
+.sp-projects { display: grid; gap: 1.25rem; margin-top: 1.75rem; }
+@media (min-width: 1000px) { .sp-projects { grid-template-columns: 1fr 1fr; align-items: start; } }
+.sp-project h2 { margin: 0; font-size: 1.45rem; }
+.sp-project h4 { margin: 0.75rem 0 0.15rem; font-size: 0.85rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--bq-muted); }
+.sp-project p, .sp-project ul { margin: 0; }
+.sp-project ul { padding-left: 1.2rem; }
+.sp-project li::marker { color: var(--bq-blue); }
+.sp-project-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.sp-status { padding: 0.15rem 0.6rem; border-radius: 999px; background: var(--bq-chip); color: var(--bq-blue); font-size: 0.8rem; font-weight: 700; }
+.sp-summary { color: var(--bq-muted); font-size: 1.05rem; }
+.sp-details { margin-top: 0.75rem; border-top: 1px solid var(--bq-line); padding-top: 0.5rem; }
+.sp-details summary { cursor: pointer; font-weight: 600; color: var(--bq-blue); padding: 0.35rem 0; }
+.sp-technique { margin-top: 0.75rem; padding: 0.75rem 1rem; border: 1px solid var(--bq-line); border-radius: 10px; }
+.sp-technique h4 { text-transform: none; letter-spacing: 0; color: var(--bq-ink); font-size: 1rem; margin-top: 0; }
+.sp-technique p { margin: 0.25rem 0; }
+.sp-muted { color: var(--bq-muted); }
+.sp-note { margin-top: 0.75rem !important; padding: 0.75rem 1rem; border-radius: 10px; background: var(--bq-chip); }
+.sp-locked { margin-top: 0.75rem; padding: 0.75rem 1rem; border: 1px dashed var(--bq-field); border-radius: 10px; color: var(--bq-muted); font-size: 0.95rem; }
+.sp-locked b { color: var(--bq-ink); }
+.sp-tags { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.75rem; }
+.sp-tag { padding: 0.1rem 0.55rem; border: 1px solid var(--bq-line); border-radius: 999px; font-size: 0.8rem; color: var(--bq-muted); }
+.sp-project-links { display: flex; flex-wrap: wrap; gap: 1rem; }
+
+/* Résumé timeline. */
+.sp-timeline { margin-top: 1.5rem; max-width: 860px; }
+.sp-timeline h2, .sp-pdf-heading { margin: 0 0 0.25rem; font-size: 1.5rem; }
+.sp-pdf-heading { margin-top: 2.5rem; margin-bottom: 1rem; }
+.sp-timeline ol { list-style: none; margin: 1.25rem 0 0; padding: 0 0 0 1.25rem; border-left: 2px solid var(--bq-line); }
+.sp-entry { position: relative; margin: 0 0 1.5rem; }
+.sp-entry::before { content: ""; position: absolute; left: calc(-1.25rem - 7px); top: 0.45rem; width: 12px; height: 12px; border-radius: 50%; background: var(--bq-blue); box-shadow: 0 0 0 3px var(--bq-page); }
+.sp-entry h3 { margin: 0; font-size: 1.15rem; }
+.sp-entry p, .sp-entry ul { margin: 0.2rem 0 0; }
+.sp-entry ul { padding-left: 1.2rem; }
+.sp-entry-when { color: var(--bq-muted); font-size: 0.85rem; font-weight: 600; }
+.sp-entry-org { color: var(--bq-muted); font-weight: 600; }

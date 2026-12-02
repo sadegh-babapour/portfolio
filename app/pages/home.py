@@ -11,7 +11,7 @@ import json
 from fastapi import Request
 from nicegui import app as fastapi_app
 
-from app.pages.static_site import SITE_URL, render_page
+from app.pages.static_site import render_page, site_url
 
 DESCRIPTION = (
     "Bizqlab builds data pipelines, dashboards and workflow automation that keep running: "
@@ -19,19 +19,23 @@ DESCRIPTION = (
     "roles and freelance projects."
 )
 
-STRUCTURED_DATA = json.dumps({
-    "@context": "https://schema.org",
-    "@type": "ProfessionalService",
-    "name": "Bizqlab",
-    "url": f"{SITE_URL}/",
-    "logo": f"{SITE_URL}/static/bizqlab_logo.png",
-    "description": DESCRIPTION,
-    "areaServed": "CA",
-    "address": {"@type": "PostalAddress", "addressLocality": "Calgary", "addressRegion": "AB",
-                "addressCountry": "CA"},
-    "knowsAbout": ["Data engineering", "Data pipelines", "dbt", "PostgreSQL", "Dagster",
-                   "Dashboards", "Workflow automation"],
-})
+def structured_data() -> str:
+    """schema.org data for search engines; built per request so it names the configured host."""
+    base = site_url()
+    data = {
+        "@context": "https://schema.org",
+        "@type": "ProfessionalService",
+        "name": "Bizqlab",
+        "url": f"{base}/",
+        "logo": f"{base}/static/bizqlab_logo.png",
+        "description": DESCRIPTION,
+        "areaServed": "CA",
+        "address": {"@type": "PostalAddress", "addressLocality": "Calgary", "addressRegion": "AB",
+                    "addressCountry": "CA"},
+        "knowsAbout": ["Data engineering", "Data pipelines", "dbt", "PostgreSQL", "Dagster",
+                       "Dashboards", "Workflow automation"],
+    }
+    return json.dumps(data).replace("</", "<\\/")  # never closes the <script> it sits in
 
 # Sources flow into a database, which feeds a chart. Decorative (aria-hidden); colours come
 # from the theme tokens; motion stops for visitors who ask for reduced motion (pages.css).
@@ -88,7 +92,7 @@ SERVICES = (
         "Workflow automation for small teams",
         "Replace copy-paste and spreadsheet routines with small, reliable tools: imports, "
         "scheduled reports and alerts that run without anyone watching.",
-        ("Tell me about the routine you want gone", "/contact"),
+        ("See what's automated behind this site", "/projects#project-automation"),
     ),
 )
 
@@ -113,8 +117,8 @@ def _body() -> str:
     <div class="sp-hero-copy">
       <p class="sp-eyebrow">Bizqlab · Calgary</p>
       <h1>Data pipelines, dashboards and automation that keep running</h1>
-      <p class="sp-lede">I build the plumbing behind good decisions: data loaded on schedule,
-        tested, and shown clearly. Available for data roles and for freelance projects.</p>
+      <p class="sp-lede">I'm Sadegh. I build the plumbing behind good decisions: data loaded on
+        schedule, tested, and shown clearly. Available for data roles and for freelance projects.</p>
       <div class="sp-actions">
         <a class="sp-button is-primary" href="/contact">Start a conversation</a>
         <a class="sp-button" href="/projects">See the work</a>
@@ -160,7 +164,7 @@ def _body() -> str:
   <p>No account is needed to browse. Google sign-in uses your name and verified email only to
     unlock project build notes. <a href="/privacy">How account data is used</a></p>
 </section>
-<script type="application/ld+json">{STRUCTURED_DATA}</script>
+<script type="application/ld+json">{structured_data()}</script>
 """
 
 

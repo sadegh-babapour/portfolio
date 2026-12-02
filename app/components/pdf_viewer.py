@@ -5,7 +5,12 @@ from nicegui import ui
 
 
 def create_pdf_viewer(pdf_url: str):
-    """Render a same-origin PDF in a responsive browser frame."""
+    """Render a same-origin PDF in a responsive browser frame (NiceGUI pages)."""
+    ui.html(pdf_viewer_html(pdf_url), sanitize=False).classes('w-full')
+
+
+def pdf_viewer_html(pdf_url: str) -> str:
+    """The viewer's markup, also used by the static résumé page (app/pages/resume.py)."""
     # This authored template includes an iframe, which DOMPurify removes. Only
     # same-origin paths are allowed, and every interpolated attribute is escaped.
     if not pdf_url.startswith("/") or pdf_url.startswith("//") or "\\" in pdf_url or any(
@@ -79,4 +84,4 @@ def create_pdf_viewer(pdf_url: str):
               loading="eager"></iframe>
     </div>
     """
-    ui.html(html, sanitize=False).classes('w-full')
+    return html

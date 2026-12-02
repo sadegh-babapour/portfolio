@@ -18,9 +18,23 @@ from pathlib import Path
 from fastapi import Request
 from fastapi.responses import HTMLResponse
 
+from app.auth.config import AuthSettings
 from app.components.navbar import head_html, header_html, nav_script
 
-SITE_URL = "https://www.bizqlab.com"  # the canonical host (both serve the site)
+# The site's public address comes from the same setting as Google sign-in and the sitemap
+# (AUTH_PUBLIC_BASE_URL, else CONTACT_PUBLIC_BASE_URL), so canonical tags, link previews
+# and sitemap.xml always name one host. The fallback matches app/blog/api.py.
+FALLBACK_SITE_URL = "https://www.bizqlab.com"
+
+
+def site_url() -> str:
+    try:
+        configured = AuthSettings.from_env().public_base_url
+    except Exception:
+        configured = ""
+    return (configured or FALLBACK_SITE_URL).rstrip("/")
+
+
 SITE_NAME = "Bizqlab"
 STATIC_DIR = Path(__file__).resolve().parents[2] / "static"
 PAGES_STYLESHEET = STATIC_DIR / "pages.css"
@@ -43,17 +57,18 @@ def render_page(request: Request, *, title: str, description: str, body: str,
                 status_code: int = 200) -> HTMLResponse:
     """A complete page: meta and link-preview tags, the shared header, the body, the footer."""
     path = request.url.path or "/"
+    base = site_url()
     full_title = title if title == SITE_NAME else f"{title} · {SITE_NAME}"
     meta = (
         f"<title>{escape(full_title)}</title>"
         f'<meta name="description" content="{escape(description, quote=True)}">'
-        f'<link rel="canonical" href="{escape(SITE_URL + path, quote=True)}">'
+        f'<link rel="canonical" href="{escape(base + path, quote=True)}">'
         '<meta property="og:type" content="website">'
         f'<meta property="og:site_name" content="{SITE_NAME}">'
         f'<meta property="og:title" content="{escape(full_title, quote=True)}">'
         f'<meta property="og:description" content="{escape(description, quote=True)}">'
-        f'<meta property="og:url" content="{escape(SITE_URL + path, quote=True)}">'
-        f'<meta property="og:image" content="{SITE_URL}/static/bizqlab_logo.png">'
+        f'<meta property="og:url" content="{escape(base + path, quote=True)}">'
+        f'<meta property="og:image" content="{escape(base, quote=True)}/static/bizqlab_logo.png">'
         '<meta name="twitter:card" content="summary">'
     )
     html = (

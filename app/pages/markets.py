@@ -4,9 +4,10 @@ weekdays. In the nav (content/navigation.json) since stage 2 went live.
 from __future__ import annotations
 
 import hashlib
-from datetime import date
+from datetime import date, datetime, timezone
 from html import escape
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from nicegui import ui
 
@@ -37,6 +38,19 @@ THEME_STYLESHEET_URL = (
 LEGEND = {"top": 0, **CHART_LEGEND}
 PERCENT = "v => v == null ? '–' : v.toFixed(2) + '%'"
 BPS = "v => v == null ? '–' : Math.round(v) + ' bps'"
+CALGARY = ZoneInfo("America/Edmonton")
+
+# Date axes: ECharts picks the tick level (year, month, day) as you zoom; these templates name
+# each level, and hideOverlap drops labels that would collide (on a phone, "Jul2018201920…").
+TIME_AXIS = {
+    "type": "time", **AXIS, "splitLine": {"show": False},
+    "axisLabel": {
+        "color": MUTED, "hideOverlap": True,
+        "formatter": {"year": "{yyyy}", "month": "{MMM}", "day": "{MMM} {d}"},
+    },
+}
+# The slider's own labels (shown while dragging): year and month, never a raw timestamp.
+SLIDER_LABEL = "v => { const d = new Date(v); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0'); }"
 
 KPIS = (
     ("policy_rate", "Policy rate", "rate"),
@@ -72,6 +86,20 @@ def _day(value: date) -> str:
     return f"{value:%b} {value.day}, {value.year}"
 
 
+def _calgary_moment(value: datetime) -> str:
+    """'Dec 1, 6:02 p.m.' in Calgary time; the database returns UTC (naive means UTC)."""
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    local = value.astimezone(CALGARY)
+    hour = local.hour % 12 or 12
+    return f"{_day(local.date())}, {hour}:{local:%M} {'a.m.' if local.hour < 12 else 'p.m.'}"
+
+
+def _year_starts(dates: list[date]) -> list[int]:
+    """Indexes of the first decision in each year: the only bars that get an axis label."""
+    return [i for i, d in enumerate(dates) if i == 0 or d.year != dates[i - 1].year]
+
+
 def _five_years_before(last: date) -> str:
     return last.replace(year=last.year - 5, day=min(last.day, 28)).isoformat()
 
@@ -85,6 +113,7 @@ def _zoom(start: str) -> list[dict]:
         {"type": "inside", "startValue": start},
         {
             "type": "slider", "startValue": start, "height": 22, "bottom": 6,
+            ":labelFormatter": SLIDER_LABEL,
             "borderColor": GRID, "fillerColor": "rgba(47, 123, 245, 0.14)",
             "dataBackground": {"lineStyle": {"color": MUTED}, "areaStyle": {"color": GRID}},
             "handleStyle": {"color": BLUE, "borderColor": BLUE},
@@ -156,8 +185,9 @@ def _hero(data: dict | None) -> None:
                 "<div class='bq-chips'>"
                 f"<span class='bq-chip'><span class='bq-dot{' is-warn' if shape == 'inverted' else ''}'></span>"
                 f"Curve {escape(shape or 'unknown')}</span>"
-                f"<span class='bq-chip'>Data to {escape(_day(data['last_date']))}</span>"
-                + (f"<span class='bq-chip'>Loaded {escape(_day(loaded.date()))}</span>" if loaded else "")
+                f"<span class='bq-chip'>Latest data {escape(_day(data['last_date']))}</span>"
+                + (f"<span class='bq-chip'>Updated {escape(_calgary_moment(loaded))} Calgary time</span>"
+                   if loaded else "")
                 + "</div>",
                 sanitize=True,
             )
@@ -202,7 +232,7 @@ def _history(data: dict) -> None:
                     "legend": LEGEND,
                     "tooltip": {**TOOLTIP, "trigger": "axis", ":valueFormatter": PERCENT},
                     "grid": {"left": 44, "right": 16, "top": 36, "bottom": 56},
-                    "xAxis": {"type": "time", **AXIS, "splitLine": {"show": False}},
+                    "xAxis": TIME_AXIS,
                     "yAxis": {"type": "value", "scale": True, **AXIS,
                               "axisLabel": {"color": MUTED, ":formatter": "v => v + '%'"}},
                     "dataZoom": _zoom(start),
@@ -223,7 +253,7 @@ def _history(data: dict) -> None:
                 {
                     "tooltip": {**TOOLTIP, "trigger": "axis", ":valueFormatter": BPS},
                     "grid": {"left": 44, "right": 16, "top": 16, "bottom": 56},
-                    "xAxis": {"type": "time", **AXIS, "splitLine": {"show": False}},
+                    "xAxis": TIME_AXIS,
                     "yAxis": {"type": "value", **AXIS},
                     "dataZoom": _zoom(start),
                     "series": [
@@ -288,8 +318,12 @@ def _policy(data: dict) -> None:
                     {
                         "tooltip": {**TOOLTIP, "trigger": "axis", ":valueFormatter": "v => (v > 0 ? '+' : '') + v + ' bps'"},
                         "grid": {"left": 44, "right": 16, "top": 16, "bottom": 28},
+                        # Evenly spaced bars (three cuts in March 2020 would overlap on a date
+                        # axis); only each year's first decision is labelled, with its year.
                         "xAxis": {"type": "category", "data": [d["date"].isoformat() for d in decisions], **AXIS,
-                                  "axisLabel": {"color": MUTED, ":formatter": "v => v.slice(0, 4)"},
+                                  "axisLabel": {"color": MUTED, "interval": 0, "hideOverlap": True,
+                                                ":formatter": f"(v, i) => {_year_starts([d['date'] for d in decisions])}"
+                                                              ".includes(i) ? v.slice(0, 4) : ''"},
                                   "splitLine": {"show": False}},
                         "yAxis": {"type": "value", **AXIS},
                         "series": [{
@@ -308,7 +342,7 @@ def _policy(data: dict) -> None:
                 {
                     "tooltip": {**TOOLTIP, "trigger": "axis", ":valueFormatter": BPS},
                     "grid": {"left": 44, "right": 16, "top": 16, "bottom": 56},
-                    "xAxis": {"type": "time", **AXIS, "splitLine": {"show": False}},
+                    "xAxis": TIME_AXIS,
                     "yAxis": {"type": "value", **AXIS},
                     "dataZoom": _zoom(_five_years_before(data["last_date"])),
                     "series": [_line("CORRA − policy", corra_gap, CYAN)],
@@ -346,7 +380,7 @@ def _currency(data: dict) -> None:
                 {
                     "tooltip": {**TOOLTIP, "trigger": "axis", ":valueFormatter": "v => v.toFixed(4)"},
                     "grid": {"left": 48, "right": 16, "top": 16, "bottom": 56},
-                    "xAxis": {"type": "time", **AXIS, "splitLine": {"show": False}},
+                    "xAxis": TIME_AXIS,
                     "yAxis": {"type": "value", "scale": True, **AXIS},
                     "dataZoom": _zoom(_five_years_before(data["last_date"])),
                     "series": [_line("USD/CAD", points, BLUE, areaStyle={"color": {
@@ -363,7 +397,7 @@ def _pipeline(data: dict) -> None:
     load = data.get("last_load") or {}
     loaded = load.get("finished_at")
     load_line = (
-        f"Last load {escape(_day(loaded.date()))}: {escape(str(load.get('status')))}, "
+        f"Last update {escape(_calgary_moment(loaded))} Calgary time: {escape(str(load.get('status')))}, "
         f"{load.get('rows_inserted') or 0} new and {load.get('rows_updated') or 0} revised rows."
         if loaded else "No finished load recorded yet."
     )

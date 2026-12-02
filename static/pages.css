@@ -1,0 +1,170 @@
+/* Static content pages (app/pages/static_site.py): plain HTML, no Quasar or Tailwind.
+   Colours and fonts are the tokens in static/site.css, so the light/dark theme and the
+   shared header (static/portfolio-nav.css) behave exactly as on the NiceGUI pages. */
+
+.sp-body {
+  margin: 0;
+  background: var(--bq-page);
+  color: var(--bq-ink);
+  font-family: var(--bq-font);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+.sp-body *, .sp-body *::before, .sp-body *::after { box-sizing: border-box; }
+.sp-header { position: sticky; top: 0; z-index: 1400; }
+/* Links in the page body only: the shared header styles its own links. */
+.sp-body main a { color: var(--bq-blue); }
+
+.sp-wrap { width: 100%; max-width: 1180px; margin: 0 auto; padding: 0 16px; }
+@media (min-width: 640px) { .sp-wrap { padding: 0 32px; } }
+
+.sp-eyebrow {
+  margin: 0 0 0.75rem;
+  color: var(--bq-blue);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.sp-hero { padding: 3.5rem 0 2.5rem; }
+.sp-hero-grid { display: grid; gap: 2rem; align-items: center; }
+@media (min-width: 900px) { .sp-hero-grid { grid-template-columns: 1.25fr 0.75fr; gap: 3rem; } }
+.sp-hero h1 {
+  margin: 0;
+  font-size: clamp(2.2rem, 5.2vw, 3.6rem);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+.sp-lede { margin: 1.25rem 0 0; max-width: 40rem; color: var(--bq-muted); font-size: 1.15rem; }
+.sp-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.75rem; }
+
+.sp-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.6rem 1.15rem;
+  border: 1px solid var(--bq-blue);
+  border-radius: 10px;
+  color: var(--bq-blue);
+  font-weight: 600;
+  text-decoration: none;
+}
+.sp-body .sp-button.is-primary { background: var(--bq-blue); color: #fff; }
+.sp-button:hover { filter: brightness(1.08); }
+.sp-button:focus-visible, .sp-card-link:focus-visible { outline: 3px solid var(--bq-sky); outline-offset: 2px; }
+
+.sp-section { padding: 2.25rem 0; }
+.sp-section h2 { margin: 0 0 0.5rem; font-size: 1.6rem; line-height: 1.25; }
+.sp-section-lede { margin: 0 0 1.5rem; color: var(--bq-muted); }
+
+.sp-cards { display: grid; gap: 1rem; }
+@media (min-width: 820px) { .sp-cards { grid-template-columns: repeat(3, 1fr); gap: 1.25rem; } }
+.sp-card, .sp-live, .sp-principles {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1.5rem;
+  border: 1px solid var(--bq-line);
+  border-radius: var(--bq-radius);
+  background: var(--bq-panel);
+  box-shadow: var(--bq-shadow);
+}
+.sp-card h3 { margin: 0; font-size: 1.2rem; }
+.sp-card p, .sp-live p { margin: 0; color: var(--bq-muted); }
+.sp-card-link { margin-top: auto; padding-top: 0.5rem; font-weight: 600; text-decoration: none; }
+.sp-card-link:hover { text-decoration: underline; }
+
+.sp-split { display: grid; gap: 1.25rem; }
+@media (min-width: 900px) { .sp-split { grid-template-columns: 1fr 1fr; } }
+.sp-principles ul { margin: 0; padding-left: 1.2rem; }
+.sp-principles li { margin: 0.35rem 0; }
+.sp-principles li::marker { color: var(--bq-blue); }
+
+.sp-cta .sp-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+.sp-cta p { margin: 0; color: var(--bq-muted); }
+.sp-account-note { padding-bottom: 2.5rem; color: var(--bq-muted); font-size: 0.9rem; }
+.sp-account-note a { font-weight: 600; }
+
+.sp-footer { border-top: 1px solid var(--bq-line); background: var(--bq-panel); color: var(--bq-muted); font-size: 0.9rem; }
+.sp-footer-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; padding-top: 1rem; padding-bottom: 1rem; }
+.sp-footer nav { display: flex; gap: 1rem; }
+.sp-body .sp-footer a { color: var(--bq-muted); text-decoration: none; }
+.sp-body .sp-footer a:hover { color: var(--bq-ink); }
+
+/* The home pipeline drawing. */
+.sp-hero-art { display: flex; justify-content: center; }
+.sp-pipeline { width: 100%; max-width: 360px; height: auto; }
+.sp-pipeline .sp-sources rect { fill: var(--bq-chip); stroke: var(--bq-blue); stroke-width: 2; }
+.sp-pipeline .sp-links path { fill: none; stroke: var(--bq-line); stroke-width: 2.5; stroke-dasharray: 4 6; }
+.sp-pipeline .sp-db path, .sp-pipeline .sp-db ellipse { fill: var(--bq-panel); stroke: var(--bq-blue); stroke-width: 2.5; }
+.sp-pipeline .sp-axis { fill: none; stroke: var(--bq-muted); stroke-width: 2; opacity: 0.5; }
+.sp-pipeline .sp-bar { fill: var(--bq-blue); opacity: 0.85; transform-box: fill-box; transform-origin: bottom; }
+.sp-pipeline .is-accent { fill: var(--bq-amber); }
+.sp-pipeline .sp-flow circle { fill: var(--bq-blue); }
+.sp-pipeline .sp-flow circle.is-accent { fill: var(--bq-amber); }
+
+@keyframes sp-grow { 0%, 12% { transform: scaleY(0.35); } 45%, 100% { transform: scaleY(1); } }
+.sp-pipeline .sp-bar { animation: sp-grow 3.6s ease-in-out infinite alternate; }
+.sp-pipeline .b2 { animation-delay: 0.3s; }
+.sp-pipeline .b3 { animation-delay: 0.6s; }
+.sp-pipeline .b4 { animation-delay: 0.9s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sp-pipeline .sp-bar { animation: none; }
+  .sp-pipeline .sp-flow { display: none; }
+}
+
+/* Legal pages. */
+.sp-legal { max-width: 860px; padding-top: 2.5rem; padding-bottom: 3rem; }
+.sp-legal h1 { margin: 0; font-size: clamp(2.2rem, 5vw, 3rem); line-height: 1.15; }
+.sp-updated { margin: 0.5rem 0 1.5rem; color: var(--bq-muted); font-size: 0.9rem; }
+.sp-legal h2 { margin: 1.75rem 0 0.5rem; font-size: 1.4rem; }
+.sp-legal p { margin: 0 0 0.75rem; }
+
+/* Content pages (projects, résumé). */
+.sp-page { padding-top: 2.5rem; padding-bottom: 3rem; }
+.sp-page h1 { margin: 0; font-size: clamp(2.2rem, 5vw, 3rem); line-height: 1.15; }
+.sp-page .sp-lede { margin-top: 0.75rem; }
+.sp-access, .sp-notice { margin: 1rem 0 0; color: var(--bq-muted); font-size: 0.95rem; }
+.sp-access a { font-weight: 600; }
+.sp-projects { display: grid; gap: 1.25rem; margin-top: 1.75rem; }
+@media (min-width: 1000px) { .sp-projects { grid-template-columns: 1fr 1fr; align-items: start; } }
+.sp-project h2 { margin: 0; font-size: 1.45rem; }
+.sp-project h4 { margin: 0.75rem 0 0.15rem; font-size: 0.85rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--bq-muted); }
+.sp-project p, .sp-project ul { margin: 0; }
+.sp-project ul { padding-left: 1.2rem; }
+.sp-project li::marker { color: var(--bq-blue); }
+.sp-project-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.sp-status { padding: 0.15rem 0.6rem; border-radius: 999px; background: var(--bq-chip); color: var(--bq-blue); font-size: 0.8rem; font-weight: 700; }
+.sp-summary { color: var(--bq-muted); font-size: 1.05rem; }
+.sp-details { margin-top: 0.75rem; border-top: 1px solid var(--bq-line); padding-top: 0.5rem; }
+.sp-details summary { cursor: pointer; font-weight: 600; color: var(--bq-blue); padding: 0.35rem 0; }
+.sp-technique { margin-top: 0.75rem; padding: 0.75rem 1rem; border: 1px solid var(--bq-line); border-radius: 10px; }
+.sp-technique h4 { text-transform: none; letter-spacing: 0; color: var(--bq-ink); font-size: 1rem; margin-top: 0; }
+.sp-technique p { margin: 0.25rem 0; }
+.sp-muted { color: var(--bq-muted); }
+.sp-note { margin-top: 0.75rem !important; padding: 0.75rem 1rem; border-radius: 10px; background: var(--bq-chip); }
+.sp-locked { margin-top: 0.75rem; padding: 0.75rem 1rem; border: 1px dashed var(--bq-field); border-radius: 10px; color: var(--bq-muted); font-size: 0.95rem; }
+.sp-locked b { color: var(--bq-ink); }
+.sp-tags { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.75rem; }
+.sp-tag { padding: 0.1rem 0.55rem; border: 1px solid var(--bq-line); border-radius: 999px; font-size: 0.8rem; color: var(--bq-muted); }
+.sp-project-links { display: flex; flex-wrap: wrap; gap: 1rem; }
+
+/* Résumé timeline. */
+.sp-timeline { margin-top: 1.5rem; max-width: 860px; }
+.sp-timeline h2, .sp-pdf-heading { margin: 0 0 0.25rem; font-size: 1.5rem; }
+.sp-pdf-heading { margin-top: 2.5rem; margin-bottom: 1rem; }
+.sp-timeline ol { list-style: none; margin: 1.25rem 0 0; padding: 0 0 0 1.25rem; border-left: 2px solid var(--bq-line); }
+.sp-entry { position: relative; margin: 0 0 1.5rem; }
+.sp-entry::before { content: ""; position: absolute; left: calc(-1.25rem - 7px); top: 0.45rem; width: 12px; height: 12px; border-radius: 50%; background: var(--bq-blue); box-shadow: 0 0 0 3px var(--bq-page); }
+.sp-entry h3 { margin: 0; font-size: 1.15rem; }
+.sp-entry p, .sp-entry ul { margin: 0.2rem 0 0; }
+.sp-entry ul { padding-left: 1.2rem; }
+.sp-entry-when { color: var(--bq-muted); font-size: 0.85rem; font-weight: 600; }
+.sp-entry-org { color: var(--bq-muted); font-weight: 600; }

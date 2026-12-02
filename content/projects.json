@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "heading": "Projects",
-  "intro": "What each one solves, how it's built and where it falls short.",
+  "intro": "Case studies of systems running on this site: the problem, what was built, the result, and where each falls short.",
   "projects": [
     {
       "id": "calgary-transit-live",
@@ -34,6 +34,7 @@
         "Railway"
       ],
       "outcomes": [
+        "About 650 buses at peak, refreshed every 30 seconds from 08:00 to 21:00",
         "Web, API and poller deployed as separate services on one database",
         "Keeps source timestamps and marks stopped and stale buses",
         "Route picker, upcoming stops and alerts"
@@ -89,39 +90,93 @@
     {
       "id": "canada-rates",
       "title": "Canada Rates Pipeline",
-      "status": "In progress",
+      "status": "Live",
       "visibility": "public",
       "featured": false,
-      "summary": "Bank of Canada rates loaded into PostgreSQL and modelled with dbt for a rates page.",
+      "summary": "Bank of Canada rates loaded every weekday into PostgreSQL, modelled with dbt and charted on /markets.",
       "problem": "Policy rate, CORRA, bond yields and USD/CAD come from one public API in different shapes. They need one tested daily table before anything can chart them.",
       "architecture": "Bank of Canada Valet API → Python loader → raw schema → dbt staging and marts → rates page.",
       "data_sources": [
         "Bank of Canada Valet API"
       ],
       "pipeline": [
-        "Upsert new observations and log every run",
+        "Dagster runs the load every weekday at 18:00 Calgary time",
+        "Upsert new and revised observations, re-reading 30 days so a missed day heals itself",
         "Model staging, a fact table and a daily mart in dbt",
-        "Test the models and check source freshness"
+        "Test the models and check source freshness",
+        "Email on any failure; ping a heartbeat after each success"
       ],
       "stack": [
         "Python",
         "PostgreSQL",
         "dbt",
+        "Dagster",
         "SQL",
         "NiceGUI",
         "ECharts"
       ],
       "outcomes": [
-        "Re-runnable loads with a run log",
+        "Daily data since 2015, loaded without anyone running it",
         "Tested dbt models with documented lineage",
-        "Read-only rates page with charts and a rate-decision log"
+        "A rates page with charts and a rate-decision log"
       ],
       "limitations": [
-        "The production reporting database comes in the next stage, so the live rates page has no data yet",
-        "Daily values only, as the Bank publishes them"
+        "Daily values only, as the Bank publishes them",
+        "Six series so far; more sources come in the next stage"
       ],
       "data_mode": "scheduled_snapshot",
-      "links": []
+      "links": [
+        {
+          "label": "Open Canada rates",
+          "url": "/markets"
+        }
+      ]
+    },
+    {
+      "id": "automation",
+      "title": "Automation behind this site",
+      "status": "Live",
+      "visibility": "public",
+      "featured": false,
+      "summary": "The routine work this site does on its own: loading data, checking it, shipping changes and cleaning up.",
+      "problem": "A small site still has chores: fetch data on time, notice when it stops, test and release changes, and delete what it no longer needs. Done by hand, they get skipped.",
+      "architecture": "Scheduled jobs (Dagster, the transit poller), GitHub Actions on every change, Railway deploys on merge, and alerts by email and heartbeat.",
+      "data_sources": [
+        "Bank of Canada Valet API",
+        "Calgary Transit GTFS-Realtime",
+        "The site's own code and database"
+      ],
+      "pipeline": [
+        "Weekday Bank of Canada load and dbt build, with failure emails and a heartbeat",
+        "Calgary Transit polled every 30 seconds in service hours, with feed status recorded",
+        "Every change tested and scanned (tests, CodeQL, secret scanning) and the full stack started in CI",
+        "Merging deploys: database migrations run first and a health check gates the switch",
+        "Contact messages confirmed by email link before they are delivered",
+        "Old page-view records and raw transit data deleted automatically as new data arrives"
+      ],
+      "stack": [
+        "Dagster",
+        "Python",
+        "GitHub Actions",
+        "Railway",
+        "PostgreSQL",
+        "Docker"
+      ],
+      "outcomes": [
+        "Data arrives without anyone running it, and silence raises an alert",
+        "A change reaches production only after the same checks every time",
+        "One command (make dev) runs production's images locally"
+      ],
+      "limitations": [
+        "Built for one site; each new job still needs its own checks and alerts"
+      ],
+      "data_mode": "scheduled_snapshot",
+      "links": [
+        {
+          "label": "Start a conversation",
+          "url": "/contact"
+        }
+      ]
     }
   ]
 }

@@ -203,11 +203,17 @@ class PortfolioContentTests(unittest.TestCase):
         collection = load_projects()
         lab = next(project.lab for project in collection.projects if project.lab is not None)
 
-        self.assertIn("What Bizqlab does", home_source)
-        self.assertIn("How account data is used", home_source)
-        self.assertIn("https://www.bizqlab.com/", home_source)
-        self.assertIn("/static/bizqlab_logo.png", home_source)
-        self.assertIn('"logo": "https://www.bizqlab.com/static/bizqlab_logo.png"', home_source)
+        # The home page is static HTML since the content overhaul: check what it renders.
+        from starlette.requests import Request
+        from app.pages import home
+        rendered = home.home(Request({"type": "http", "method": "GET", "path": "/", "headers": [],
+                                      "query_string": b""})).body.decode()
+        self.assertIn("What I can do for you", rendered)
+        self.assertIn("How account data is used", rendered)
+        self.assertIn('<link rel="canonical" href="https://www.bizqlab.com/">', rendered)
+        self.assertIn("/static/bizqlab_logo.png", rendered)
+        self.assertIn('"logo": "https://www.bizqlab.com/static/bizqlab_logo.png"', rendered)
+        self.assertIn("Google sign-in uses your name and verified email", home_source)
         self.assertIn("[*NAV_LINKS, account_link]", navbar_source)
         self.assertIn("[account_link, *NAV_LINKS]", navbar_source)
         self.assertIn("{account_label} · {compact_name}", navbar_source)

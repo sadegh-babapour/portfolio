@@ -1,104 +1,173 @@
-"""The home page. Its app name, purpose, data-use line and privacy link are what Google's
-OAuth review asks a homepage to show, so keep them when editing.
+"""The home page, served as static HTML (app/pages/static_site.py) so any reader can see it.
+
+Google's OAuth review asks a homepage to show the app's name, its purpose, how account data
+is used and a privacy link: keep the "Bizqlab" name, the services intro, the sign-in line and
+the /privacy link when editing.
 """
-from nicegui import ui
+from __future__ import annotations
 
-from app.components.navbar import with_layout
+import json
+
+from fastapi import Request
+from nicegui import app as fastapi_app
+
+from app.pages.static_site import render_page, site_url
+
+DESCRIPTION = (
+    "Bizqlab builds data pipelines, dashboards and workflow automation that keep running: "
+    "loaded on schedule, tested, and shown clearly. Based in Calgary; available for data "
+    "roles and freelance projects."
+)
+
+def structured_data() -> str:
+    """schema.org data for search engines; built per request so it names the configured host."""
+    base = site_url()
+    data = {
+        "@context": "https://schema.org",
+        "@type": "ProfessionalService",
+        "name": "Bizqlab",
+        "url": f"{base}/",
+        "logo": f"{base}/static/bizqlab_logo.png",
+        "description": DESCRIPTION,
+        "areaServed": "CA",
+        "address": {"@type": "PostalAddress", "addressLocality": "Calgary", "addressRegion": "AB",
+                    "addressCountry": "CA"},
+        "knowsAbout": ["Data engineering", "Data pipelines", "dbt", "PostgreSQL", "Dagster",
+                       "Dashboards", "Workflow automation"],
+    }
+    return json.dumps(data).replace("</", "<\\/")  # never closes the <script> it sits in
+
+# Sources flow into a database, which feeds a chart. Decorative (aria-hidden); colours come
+# from the theme tokens; motion stops for visitors who ask for reduced motion (pages.css).
+# Negative begin times start each dot mid-path, so none waits at the drawing's corner.
+PIPELINE_SVG = """
+<svg class="sp-pipeline" viewBox="0 0 320 200" aria-hidden="true" focusable="false"
+     xmlns="http://www.w3.org/2000/svg">
+  <g class="sp-sources">
+    <rect x="12" y="30" width="44" height="28" rx="7"/>
+    <rect x="12" y="86" width="44" height="28" rx="7"/>
+    <rect x="12" y="142" width="44" height="28" rx="7"/>
+  </g>
+  <g class="sp-links">
+    <path id="sp-l1" d="M56 44 C96 44 96 100 128 100"/>
+    <path id="sp-l2" d="M56 100 H128"/>
+    <path id="sp-l3" d="M56 156 C96 156 96 100 128 100"/>
+    <path id="sp-l4" d="M176 100 H206"/>
+  </g>
+  <g class="sp-db">
+    <path d="M128 72 v56 a24 8 0 0 0 48 0 v-56"/>
+    <ellipse cx="152" cy="72" rx="24" ry="8"/>
+    <path d="M128 92 a24 8 0 0 0 48 0 M128 110 a24 8 0 0 0 48 0"/>
+  </g>
+  <g class="sp-chart">
+    <path class="sp-axis" d="M206 168 H308 M206 40 V168"/>
+    <rect class="sp-bar b1" x="216" y="120" width="16" height="48" rx="3"/>
+    <rect class="sp-bar b2" x="240" y="96" width="16" height="72" rx="3"/>
+    <rect class="sp-bar b3" x="264" y="108" width="16" height="60" rx="3"/>
+    <rect class="sp-bar b4 is-accent" x="288" y="64" width="16" height="104" rx="3"/>
+  </g>
+  <g class="sp-flow">
+    <circle r="3.5"><animateMotion dur="2.4s" repeatCount="indefinite"><mpath href="#sp-l1"/></animateMotion></circle>
+    <circle r="3.5"><animateMotion dur="2.4s" begin="-0.8s" repeatCount="indefinite"><mpath href="#sp-l2"/></animateMotion></circle>
+    <circle r="3.5"><animateMotion dur="2.4s" begin="-1.6s" repeatCount="indefinite"><mpath href="#sp-l3"/></animateMotion></circle>
+    <circle r="3.5" class="is-accent"><animateMotion dur="1.2s" begin="-0.4s" repeatCount="indefinite"><mpath href="#sp-l4"/></animateMotion></circle>
+  </g>
+</svg>
+"""
+
+SERVICES = (
+    (
+        "Data pipelines and automation",
+        "Scheduled loads from APIs, files and databases into PostgreSQL, modelled and tested "
+        "with dbt, run by an orchestrator that tells you when something breaks.",
+        ("Canada rates: Bank of Canada data, loaded every weekday", "/markets"),
+    ),
+    (
+        "Dashboards and analysis",
+        "Dashboards and one-off analyses that say where each number came from and how fresh "
+        "it is, so people can trust them without asking.",
+        ("Live transit dashboard: recalculated every 30 seconds", "/dashboard"),
+    ),
+    (
+        "Workflow automation for small teams",
+        "Replace copy-paste and spreadsheet routines with small, reliable tools: imports, "
+        "scheduled reports and alerts that run without anyone watching.",
+        ("See what's automated behind this site", "/projects#project-automation"),
+    ),
+)
+
+PRINCIPLES = (
+    "Start from the question, and from how reliable the source is.",
+    "Small, tested steps; every change is reviewed before it ships.",
+    "Show freshness and limits instead of hiding them.",
+    "You keep everything: the code, the data and the documentation.",
+)
 
 
-@ui.page('/')
-@with_layout
-def home():
-    ui.add_head_html('''
-      <meta name="description" content="Bizqlab is a data engineering and analytics portfolio with public case studies, live demonstrations and build notes for signed-in users.">
-      <link rel="canonical" href="https://www.bizqlab.com/">
-      <meta property="og:site_name" content="Bizqlab">
-      <meta property="og:title" content="Bizqlab — Data engineering and analytics portfolio">
-      <meta property="og:description" content="Public case studies and working demonstrations of data pipelines, database design, operational monitoring, analytics, and visualization.">
-      <meta property="og:type" content="website">
-      <meta property="og:url" content="https://www.bizqlab.com/">
-      <meta property="og:image" content="https://www.bizqlab.com/static/bizqlab_logo.png">
-      <script type="application/ld+json">
-        {
-          "@context": "https://schema.org",
-          "@type": "WebSite",
-          "name": "Bizqlab",
-          "url": "https://www.bizqlab.com/",
-          "logo": "https://www.bizqlab.com/static/bizqlab_logo.png",
-          "description": "A data engineering and analytics portfolio with public case studies, live demonstrations and build notes for signed-in users."
-        }
-      </script>
-    ''')
-    with ui.column().classes('w-full max-w-7xl mx-auto px-4 py-8 sm:px-8 gap-8 sm:gap-10'):
-        with ui.element('section').classes(
-            'grid w-full grid-cols-1 items-center gap-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(18rem,.65fr)]'
-        ):
-            with ui.column().classes('gap-5 max-w-4xl'):
-                ui.image('/static/bizqlab_logo.png').props(
-                    'alt="Bizqlab logo" fit=contain'
-                ).classes('w-24 h-24 sm:w-40 sm:h-40 rounded-2xl bg-white shadow-sm')
-                ui.label('Bizqlab').classes('text-sm uppercase tracking-widest text-primary font-bold')
-                ui.label('Data systems, made understandable').classes(
-                    'text-4xl sm:text-5xl lg:text-6xl font-bold leading-tight'
-                )
-                ui.label(
-                    'Data pipelines, analytics and the apps on top, built and running live.'
-                ).classes('text-lg sm:text-xl text-grey-7 leading-relaxed')
-                with ui.row().classes('gap-3 flex-wrap'):
-                    ui.button('See projects', on_click=lambda: ui.navigate.to('/projects')).props(
-                        'unelevated no-caps icon=account_tree'
-                    )
-                    ui.button(
-                        'Résumé', on_click=lambda: ui.navigate.to('/resume')
-                    ).props('outline no-caps icon=description')
+def _body() -> str:
+    services = "".join(
+        f'<article class="sp-card"><h3>{title}</h3><p>{copy}</p>'
+        f'<a class="sp-card-link" href="{href}">{label} →</a></article>'
+        for title, copy, (label, href) in SERVICES
+    )
+    principles = "".join(f"<li>{item}</li>" for item in PRINCIPLES)
+    return f"""
+<section class="sp-hero">
+  <div class="sp-wrap sp-hero-grid">
+    <div class="sp-hero-copy">
+      <p class="sp-eyebrow">Bizqlab · Calgary</p>
+      <h1>Data pipelines, dashboards and automation that keep running</h1>
+      <p class="sp-lede">I'm Sadegh. I build the plumbing behind good decisions: data loaded on
+        schedule, tested, and shown clearly. Available for data roles and for freelance projects.</p>
+      <div class="sp-actions">
+        <a class="sp-button is-primary" href="/contact">Start a conversation</a>
+        <a class="sp-button" href="/projects">See the work</a>
+      </div>
+    </div>
+    <div class="sp-hero-art">{PIPELINE_SVG}</div>
+  </div>
+</section>
 
-            with ui.card().classes('w-full p-6 sm:p-8 gap-4'):
-                ui.icon('stream', size='lg').classes('text-primary')
-                ui.label('Live now: Calgary Transit').classes('text-2xl font-semibold')
-                ui.label(
-                    'Buses from the city\'s realtime feed, through a Python poller, '
-                    'PostgreSQL and an Express API, onto a React map.'
-                ).classes('text-grey-7 leading-relaxed')
-                ui.link('Open the map →', '/calgary-transit-live/').classes(
-                    'text-primary font-semibold no-underline hover:underline'
-                )
+<section class="sp-section">
+  <div class="sp-wrap">
+    <h2>What I can do for you</h2>
+    <p class="sp-section-lede">Each service is backed by something running on this site right now.</p>
+    <div class="sp-cards">{services}</div>
+  </div>
+</section>
 
-        with ui.column().classes('w-full gap-4'):
-            ui.label('What Bizqlab does').classes('text-2xl font-semibold')
-            ui.label(
-                'Working examples of data pipelines, databases and analytics, with notes on '
-                'how each is built and where it falls short.'
-            ).classes('text-base text-grey-7 leading-relaxed max-w-4xl')
-            with ui.element('section').classes('grid w-full grid-cols-1 gap-3 sm:gap-5 md:grid-cols-3'):
-                cards = (
-                    ('storage', 'Data engineering', 'Ingestion, modelling, migrations and retention.'),
-                    ('analytics', 'Analytics', 'Charts that say where the data came from and how fresh it is.'),
-                    ('web', 'Apps', 'Interfaces you can use, not just a repository to read.'),
-                )
-                for icon, title, copy in cards:
-                    with ui.card().classes('w-full h-full p-5 sm:p-6 gap-2'):
-                        with ui.row().classes('items-center gap-3 no-wrap'):
-                            ui.icon(icon, size='md').classes('text-primary')
-                            ui.label(title).classes('text-xl font-semibold')
-                        ui.label(copy).classes('text-sm text-grey-7 leading-relaxed')
+<section class="sp-section">
+  <div class="sp-wrap sp-split">
+    <div class="sp-live">
+      <p class="sp-eyebrow">Live now</p>
+      <h2>Calgary Transit, every 30 seconds</h2>
+      <p>The city's realtime bus feed, through a Python poller, PostgreSQL and an Express API,
+        onto a map you can use. The same tables drive a live dashboard.</p>
+      <a class="sp-card-link" href="/calgary-transit-live/">Open the map →</a>
+    </div>
+    <div class="sp-principles">
+      <h2>How I work</h2>
+      <ul>{principles}</ul>
+    </div>
+  </div>
+</section>
 
-        with ui.card().classes('w-full p-6 sm:p-8 gap-3'):
-            ui.label('How I work').classes('text-xl font-semibold')
-            for item in (
-                'Start from the question and how reliable the source is.',
-                'Keep ingestion, storage, APIs and screens separate.',
-                'Show freshness and limits instead of hiding them.',
-                'Test where separately deployed services meet.',
-            ):
-                with ui.row().classes('items-start gap-2 no-wrap'):
-                    ui.icon('check_circle', size='xs').classes('mt-1 text-primary')
-                    ui.label(item).classes('text-sm leading-relaxed')
+<section class="sp-section sp-cta">
+  <div class="sp-wrap">
+    <h2>Have a data problem or a role in mind?</h2>
+    <p>Tell me what you're working with. I reply within three business days.</p>
+    <a class="sp-button is-primary" href="/contact">Get in touch</a>
+  </div>
+</section>
 
-        with ui.row().classes('w-full items-center gap-x-4 gap-y-1 flex-wrap text-sm text-grey-7'):
-            ui.label(
-                'No account needed to browse. Google sign-in uses your name and verified '
-                'email to unlock project build notes.'
-            )
-            ui.link('How account data is used', '/privacy').classes(
-                'text-primary font-semibold no-underline hover:underline'
-            )
+<section class="sp-wrap sp-account-note">
+  <p>No account is needed to browse. Google sign-in uses your name and verified email only to
+    unlock project build notes. <a href="/privacy">How account data is used</a></p>
+</section>
+<script type="application/ld+json">{structured_data()}</script>
+"""
+
+
+@fastapi_app.get("/", include_in_schema=False)
+def home(request: Request):
+    return render_page(request, title="Bizqlab", description=DESCRIPTION, body=_body())

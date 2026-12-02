@@ -18,7 +18,8 @@ import os
 from pathlib import Path
 
 # One Python process serves the whole site (docs/lessons/08):
-# - NiceGUI pages (app/pages/*), server-rendered with Python;
+# - static content pages (home, projects, résumé, privacy, terms; app/pages/static_site.py);
+# - NiceGUI pages (dashboard, markets, contact, account, blog, admin), built in the browser;
 # - JSON routes (the *.api modules), plain FastAPI under /api/...;
 # - static files, and the built React transit map under /calgary-transit-live/.
 # Importing an api module is what registers its routes (the decorators run on import).
@@ -96,6 +97,7 @@ def _import_pages():
     import app.pages.admin_blog  # noqa: F401
     import app.pages.admin_resume  # noqa: F401
     import app.pages.not_found  # noqa: F401  (replaces NiceGUI's default 404 page)
+    import app.pages.llms_txt  # noqa: F401  (/llms.txt for AI readers)
 
 
 # ── run ───────────────────────────────────────────────────────────

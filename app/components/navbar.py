@@ -38,9 +38,9 @@ NAV_STYLESHEET_URL = _versioned_url(NAV_STYLESHEET)
 SITE_STYLESHEET_URL = _versioned_url(SITE_STYLESHEET)
 
 
-def navbar():
-    """Render the portfolio header shared with the React transit frontend."""
-    ui.add_head_html('''
+def head_html() -> str:
+    """Icons, the two stylesheets and the theme set before first paint (no flash)."""
+    return ('''
       <link rel="icon" type="image/png" href="/static/bizqlab_logo.png">
       <link rel="apple-touch-icon" href="/static/bizqlab_logo.png">
       <link rel="stylesheet" href="__SITE_STYLESHEET_URL__">
@@ -63,61 +63,11 @@ def navbar():
     '''.replace('__PORTFOLIO_THEME__', THEME_JSON)
        .replace('__NAV_STYLESHEET_URL__', NAV_STYLESHEET_URL)
        .replace('__SITE_STYLESHEET_URL__', SITE_STYLESHEET_URL))
-    request = ui.context.client.request
-    current_path = request.url.path.rstrip('/') or '/' if request else ''
-    account_link = ACCOUNT_LINK
-    if request:
-        try:
-            session_user = current_session(request.cookies.get(SESSION_COOKIE))
-            if session_user:
-                compact_name = session_user.display_name.strip().split()[0][:24]
-                account_label, account_path = ACCOUNT_LINK
-                account_link = (f'{account_label} · {compact_name}', account_path)
-        except Exception:
-            log.exception('Unable to personalize the account navigation label')
 
-    def render_links(items):
-        return ''.join(
-            f'<a href="{escape(path, quote=True)}"'
-            f'{" class=\"portfolio-account-link\"" if path == ACCOUNT_LINK[1] else ""}'
-            f'{" aria-current=\"page\"" if (path.rstrip("/") or "/") == current_path else ""}'
-            f'>{escape(label)}</a>'
-            for label, path in items
-        )
 
-    desktop_links = render_links([*NAV_LINKS, account_link])
-    mobile_links = render_links([account_link, *NAV_LINKS])
-    ui.html(
-        f'''
-        <header class="portfolio-nav">
-          <a class="portfolio-brand" href="/" aria-label="Bizqlab home">
-            <img src="/static/bizqlab_logo.png" alt="Bizqlab logo">
-            <span>Bizqlab</span>
-          </a>
-          <nav class="portfolio-nav-desktop" aria-label="Portfolio navigation">
-            {desktop_links}
-          </nav>
-          <div class="portfolio-nav-actions">
-            <time class="portfolio-mountain-clock">
-              <span>Calgary</span>
-              <strong>--:--</strong>
-            </time>
-            <button class="portfolio-theme-toggle" type="button"
-                    aria-label="Theme: Auto" title="Theme: Auto">
-              <span class="theme-mode-icon" aria-hidden="true">◐</span>
-            </button>
-            <details class="portfolio-nav-mobile">
-              <summary aria-label="Open portfolio navigation">Menu</summary>
-              <nav class="portfolio-nav-mobile-links" aria-label="Mobile portfolio navigation">
-                {mobile_links}
-              </nav>
-            </details>
-          </div>
-        </header>
-        ''',
-        sanitize=True,
-    ).classes('w-full').style('position: sticky; top: 0; z-index: 1400;')
-    ui.run_javascript('''
+def nav_script() -> str:
+    """Clock, theme toggle and automatic day/night theme; safe to run once per page."""
+    return ('''
       (() => {
         const config = __PORTFOLIO_THEME__;
         const modeStorageKey = config.mode_storage_key;
@@ -234,6 +184,77 @@ def navbar():
 
       })();
     '''.replace('__PORTFOLIO_THEME__', THEME_JSON))
+
+
+def account_link_for(request) -> tuple[str, str]:
+    """The account link, with the first name of a signed-in visitor added to its label."""
+    account_link = ACCOUNT_LINK
+    if request:
+        try:
+            session_user = current_session(request.cookies.get(SESSION_COOKIE))
+            if session_user:
+                compact_name = session_user.display_name.strip().split()[0][:24]
+                account_label, account_path = ACCOUNT_LINK
+                account_link = (f'{account_label} · {compact_name}', account_path)
+        except Exception:
+            log.exception('Unable to personalize the account navigation label')
+    return account_link
+
+
+def header_html(request) -> str:
+    """The header markup shared by NiceGUI pages and the static pages (app/pages/static_site.py)."""
+    current_path = request.url.path.rstrip('/') or '/' if request else ''
+    account_link = account_link_for(request)
+
+    def render_links(items):
+        return ''.join(
+            f'<a href="{escape(path, quote=True)}"'
+            f'{" class=\"portfolio-account-link\"" if path == ACCOUNT_LINK[1] else ""}'
+            f'{" aria-current=\"page\"" if (path.rstrip("/") or "/") == current_path else ""}'
+            f'>{escape(label)}</a>'
+            for label, path in items
+        )
+
+    desktop_links = render_links([*NAV_LINKS, account_link])
+    mobile_links = render_links([account_link, *NAV_LINKS])
+    return (
+        f'''
+        <header class="portfolio-nav">
+          <a class="portfolio-brand" href="/" aria-label="Bizqlab home">
+            <img src="/static/bizqlab_logo.png" alt="Bizqlab logo">
+            <span>Bizqlab</span>
+          </a>
+          <nav class="portfolio-nav-desktop" aria-label="Portfolio navigation">
+            {desktop_links}
+          </nav>
+          <div class="portfolio-nav-actions">
+            <time class="portfolio-mountain-clock">
+              <span>Calgary</span>
+              <strong>--:--</strong>
+            </time>
+            <button class="portfolio-theme-toggle" type="button"
+                    aria-label="Theme: Auto" title="Theme: Auto">
+              <span class="theme-mode-icon" aria-hidden="true">◐</span>
+            </button>
+            <details class="portfolio-nav-mobile">
+              <summary aria-label="Open portfolio navigation">Menu</summary>
+              <nav class="portfolio-nav-mobile-links" aria-label="Mobile portfolio navigation">
+                {mobile_links}
+              </nav>
+            </details>
+          </div>
+        </header>
+        '''
+    )
+
+
+def navbar():
+    """Render the portfolio header shared with the React transit frontend."""
+    ui.add_head_html(head_html())
+    ui.html(header_html(ui.context.client.request), sanitize=True).classes('w-full').style(
+        'position: sticky; top: 0; z-index: 1400;'
+    )
+    ui.run_javascript(nav_script())
 
 
 def with_layout(page_func):

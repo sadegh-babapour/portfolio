@@ -1,0 +1,121 @@
+/* Static content pages (app/pages/static_site.py): plain HTML, no Quasar or Tailwind.
+   Colours and fonts are the tokens in static/site.css, so the light/dark theme and the
+   shared header (static/portfolio-nav.css) behave exactly as on the NiceGUI pages. */
+
+.sp-body {
+  margin: 0;
+  background: var(--bq-page);
+  color: var(--bq-ink);
+  font-family: var(--bq-font);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+.sp-body *, .sp-body *::before, .sp-body *::after { box-sizing: border-box; }
+.sp-header { position: sticky; top: 0; z-index: 1400; }
+/* Links in the page body only: the shared header styles its own links. */
+.sp-body main a { color: var(--bq-blue); }
+
+.sp-wrap { width: 100%; max-width: 1180px; margin: 0 auto; padding: 0 16px; }
+@media (min-width: 640px) { .sp-wrap { padding: 0 32px; } }
+
+.sp-eyebrow {
+  margin: 0 0 0.75rem;
+  color: var(--bq-blue);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.sp-hero { padding: 3.5rem 0 2.5rem; }
+.sp-hero-grid { display: grid; gap: 2rem; align-items: center; }
+@media (min-width: 900px) { .sp-hero-grid { grid-template-columns: 1.25fr 0.75fr; gap: 3rem; } }
+.sp-hero h1 {
+  margin: 0;
+  font-size: clamp(2.2rem, 5.2vw, 3.6rem);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+.sp-lede { margin: 1.25rem 0 0; max-width: 40rem; color: var(--bq-muted); font-size: 1.15rem; }
+.sp-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.75rem; }
+
+.sp-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.6rem 1.15rem;
+  border: 1px solid var(--bq-blue);
+  border-radius: 10px;
+  color: var(--bq-blue);
+  font-weight: 600;
+  text-decoration: none;
+}
+.sp-body .sp-button.is-primary { background: var(--bq-blue); color: #fff; }
+.sp-button:hover { filter: brightness(1.08); }
+.sp-button:focus-visible, .sp-card-link:focus-visible { outline: 3px solid var(--bq-sky); outline-offset: 2px; }
+
+.sp-section { padding: 2.25rem 0; }
+.sp-section h2 { margin: 0 0 0.5rem; font-size: 1.6rem; line-height: 1.25; }
+.sp-section-lede { margin: 0 0 1.5rem; color: var(--bq-muted); }
+
+.sp-cards { display: grid; gap: 1rem; }
+@media (min-width: 820px) { .sp-cards { grid-template-columns: repeat(3, 1fr); gap: 1.25rem; } }
+.sp-card, .sp-live, .sp-principles {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1.5rem;
+  border: 1px solid var(--bq-line);
+  border-radius: var(--bq-radius);
+  background: var(--bq-panel);
+  box-shadow: var(--bq-shadow);
+}
+.sp-card h3 { margin: 0; font-size: 1.2rem; }
+.sp-card p, .sp-live p { margin: 0; color: var(--bq-muted); }
+.sp-card-link { margin-top: auto; padding-top: 0.5rem; font-weight: 600; text-decoration: none; }
+.sp-card-link:hover { text-decoration: underline; }
+
+.sp-split { display: grid; gap: 1.25rem; }
+@media (min-width: 900px) { .sp-split { grid-template-columns: 1fr 1fr; } }
+.sp-principles ul { margin: 0; padding-left: 1.2rem; }
+.sp-principles li { margin: 0.35rem 0; }
+.sp-principles li::marker { color: var(--bq-blue); }
+
+.sp-cta .sp-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+.sp-cta p { margin: 0; color: var(--bq-muted); }
+.sp-account-note { padding-bottom: 2.5rem; color: var(--bq-muted); font-size: 0.9rem; }
+.sp-account-note a { font-weight: 600; }
+
+.sp-footer { border-top: 1px solid var(--bq-line); background: var(--bq-panel); color: var(--bq-muted); font-size: 0.9rem; }
+.sp-footer-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; padding-top: 1rem; padding-bottom: 1rem; }
+.sp-footer nav { display: flex; gap: 1rem; }
+.sp-body .sp-footer a { color: var(--bq-muted); text-decoration: none; }
+.sp-body .sp-footer a:hover { color: var(--bq-ink); }
+
+/* The home pipeline drawing. */
+.sp-hero-art { display: flex; justify-content: center; }
+.sp-pipeline { width: 100%; max-width: 360px; height: auto; }
+.sp-pipeline .sp-sources rect { fill: var(--bq-chip); stroke: var(--bq-blue); stroke-width: 2; }
+.sp-pipeline .sp-links path { fill: none; stroke: var(--bq-line); stroke-width: 2.5; stroke-dasharray: 4 6; }
+.sp-pipeline .sp-db path, .sp-pipeline .sp-db ellipse { fill: var(--bq-panel); stroke: var(--bq-blue); stroke-width: 2.5; }
+.sp-pipeline .sp-axis { fill: none; stroke: var(--bq-muted); stroke-width: 2; opacity: 0.5; }
+.sp-pipeline .sp-bar { fill: var(--bq-blue); opacity: 0.85; transform-box: fill-box; transform-origin: bottom; }
+.sp-pipeline .is-accent { fill: var(--bq-amber); }
+.sp-pipeline .sp-flow circle { fill: var(--bq-blue); }
+.sp-pipeline .sp-flow circle.is-accent { fill: var(--bq-amber); }
+
+@keyframes sp-grow { 0%, 12% { transform: scaleY(0.35); } 45%, 100% { transform: scaleY(1); } }
+.sp-pipeline .sp-bar { animation: sp-grow 3.6s ease-in-out infinite alternate; }
+.sp-pipeline .b2 { animation-delay: 0.3s; }
+.sp-pipeline .b3 { animation-delay: 0.6s; }
+.sp-pipeline .b4 { animation-delay: 0.9s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sp-pipeline .sp-bar { animation: none; }
+  .sp-pipeline .sp-flow { display: none; }
+}

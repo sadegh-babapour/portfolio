@@ -8,6 +8,10 @@ google-auth==2.56.0
 markdown-it-py==4.2.0
 nh3==0.3.7
 
+# Decline-curve fits on /forecast (app/forecast/)
+numpy==2.5.5
+scipy==1.18.1
+
 # GTFS-Realtime worker
 gtfs-realtime-bindings==1.0.0
 protobuf==5.29.6

@@ -1,0 +1,144 @@
+// /forecast: re-run the fit whenever a setting changes, without reloading the page.
+//
+// The page already works without this script: the form submits with GET and the server
+// renders the result (app/pages/forecast.py). This script only
+//   1. sends the settings to POST /forecast/results and swaps in the HTML it returns,
+//   2. reads an uploaded CSV file (a GET form cannot send one),
+//   3. keeps the address bar in step, so a link reproduces the same forecast.
+// The server escapes everything in the returned HTML, so it can go straight into the page.
+(function () {
+  "use strict";
+
+  const form = document.getElementById("fc-form");
+  const panel = document.getElementById("results");
+  if (!form || !panel) return;
+
+  const fileInput = document.getElementById("fc-file");
+  const clearUpload = document.getElementById("fc-clear-upload");
+  const limitInput = document.getElementById("fc-limit");
+  const limitUnit = document.getElementById("fc-limit-unit");
+  let uploadText = null; // the CSV text while an upload is in use
+  let requestNumber = 0; // only the newest answer is shown
+  let timer = null;
+
+  form.classList.add("is-live"); // CSS hides the submit button: changes apply on their own
+
+  // Collect the form into the JSON body the server expects (app/forecast/api.py FitRequest).
+  function settings() {
+    const data = new FormData(form);
+    const number = (name) => (data.get(name) === "" ? null : Number(data.get(name)));
+    const body = {
+      model: data.get("model"),
+      allow_high_b: data.get("allow_high_b") === "on",
+      terminal_decline_pct: number("terminal_decline_pct") ?? 0,
+      economic_limit: number("economic_limit"),
+      units: data.get("units"),
+      basis: data.get("basis"),
+      fit_start: data.get("fit_start") || null,
+      years_ahead: data.get("years_ahead") === "all" ? null : 10,
+    };
+    if (uploadText !== null) {
+      body.csv = uploadText;
+      body.product = data.get("product");
+    } else {
+      body.well_id = data.get("well_id");
+    }
+    return body;
+  }
+
+  async function update() {
+    const mine = ++requestNumber;
+    const body = settings();
+    panel.classList.add("is-loading");
+    let html;
+    try {
+      const response = await fetch("/forecast/results", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const type = response.headers.get("content-type") || "";
+      if (type.includes("text/html")) {
+        html = await response.text();
+      } else {
+        // FastAPI's own validation errors come back as JSON.
+        html = '<div class="fc-results"><p class="fc-error" role="alert">' +
+          "Some settings are out of range. Check the numbers and try again.</p></div>";
+      }
+    } catch (error) {
+      html = '<div class="fc-results"><p class="fc-error" role="alert">' +
+        "The forecast service could not be reached. Try again in a moment.</p></div>";
+    }
+    if (mine !== requestNumber) return; // a newer request has started
+    panel.innerHTML = html;
+    panel.classList.remove("is-loading");
+    afterRender(body);
+  }
+
+  // Show the unit and default limit of the new result next to the limit field, and put the
+  // settings in the address bar (example wells only; uploads stay in the browser).
+  function afterRender(body) {
+    const result = panel.querySelector(".fc-results");
+    if (result && result.dataset.rateUnit) {
+      limitUnit.textContent = result.dataset.rateUnit;
+      limitInput.placeholder = result.dataset.limit;
+    }
+    if (body.well_id) {
+      const params = new URLSearchParams(new FormData(form));
+      params.delete("product");
+      for (const [key, value] of [...params]) if (value === "") params.delete(key);
+      history.replaceState(null, "", "/forecast?" + params.toString());
+    }
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    timer = setTimeout(update, 200); // typing in a number box sends one request, not five
+  }
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    update();
+  });
+
+  form.addEventListener("change", (event) => {
+    const name = event.target.name;
+    // A limit typed in one unit means nothing in another: fall back to the default.
+    if (name === "units" || name === "well_id" || name === "product") limitInput.value = "";
+    // Each well peaks in its own month.
+    if (name === "well_id") form.elements.fit_start.value = "";
+    if (event.target === fileInput) return; // handled below
+    if (name === "well_id" && uploadText !== null) stopUpload();
+    schedule();
+  });
+  form.addEventListener("input", (event) => {
+    if (event.target.type === "number") schedule();
+  });
+
+  fileInput.addEventListener("change", async () => {
+    const file = fileInput.files[0];
+    if (!file) return;
+    if (file.size > 200000) {
+      panel.innerHTML = '<div class="fc-results"><p class="fc-error" role="alert">' +
+        "That file is over 200 KB. Send monthly rows, or fewer years.</p></div>";
+      return;
+    }
+    uploadText = await file.text();
+    form.elements.fit_start.value = "";
+    limitInput.value = "";
+    clearUpload.hidden = false;
+    update();
+  });
+
+  function stopUpload() {
+    uploadText = null;
+    fileInput.value = "";
+    clearUpload.hidden = true;
+  }
+
+  clearUpload.addEventListener("click", () => {
+    stopUpload();
+    limitInput.value = "";
+    update();
+  });
+})();

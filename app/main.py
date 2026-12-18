@@ -18,7 +18,7 @@ import os
 from pathlib import Path
 
 # One Python process serves the whole site (docs/lessons/08):
-# - static content pages (home, projects, résumé, privacy, terms; app/pages/static_site.py);
+# - static content pages (home, projects, résumé, privacy, terms, forecast; app/pages/static_site.py);
 # - NiceGUI pages (dashboard, markets, contact, account, blog, admin), built in the browser;
 # - JSON routes (the *.api modules), plain FastAPI under /api/...;
 # - static files, and the built React transit map under /calgary-transit-live/.
@@ -27,6 +27,7 @@ import app.contact.api  # noqa: F401,E402
 import app.auth.api  # noqa: F401,E402
 import app.admin.api  # noqa: F401,E402
 import app.blog.api  # noqa: F401,E402
+import app.forecast.api  # noqa: F401,E402
 import app.security_headers  # noqa: F401,E402
 from app.resume.document import DEFAULT_RESUME_PDF, resume_pdf_path  # noqa: E402,F401
 
@@ -98,6 +99,7 @@ def _import_pages():
     import app.pages.admin_resume  # noqa: F401
     import app.pages.not_found  # noqa: F401  (replaces NiceGUI's default 404 page)
     import app.pages.llms_txt  # noqa: F401  (/llms.txt for AI readers)
+    import app.pages.forecast  # noqa: F401  (/forecast, decline curves)
 
 
 # ── run ───────────────────────────────────────────────────────────

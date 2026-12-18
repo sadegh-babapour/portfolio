@@ -1,0 +1,284 @@
+"""/forecast: decline-curve forecasts for public BC wells, served as static HTML
+(app/pages/static_site.py).
+
+The page works without JavaScript: the form submits with GET and the server renders the
+result, chart included (app/forecast/chart.py). static/forecast.js only makes it quicker
+(swaps the result in place) and reads uploaded CSV files, which a GET form cannot send.
+"""
+from __future__ import annotations
+
+from html import escape
+
+from fastapi import HTTPException, Request
+from fastapi.responses import HTMLResponse
+from nicegui import app as fastapi_app
+from pydantic import ValidationError
+
+from app.forecast.api import (
+    DEFAULT_TERMINAL_DECLINE_PCT,
+    FitRequest,
+    check_rate,
+    run_fit,
+)
+from app.forecast.chart import decline_charts
+from app.forecast.data import load_catalogue
+from app.pages.static_site import STATIC_DIR, render_page, versioned_static
+
+DESCRIPTION = (
+    "Production forecasting with Arps decline curves on public BC Montney wells: fit "
+    "exponential, hyperbolic or harmonic declines, apply a terminal decline, and get EUR, "
+    "12- and 24-month volumes, with warnings where the fit is weak."
+)
+DEFAULT_WELL = "32256-00"
+MODEL_LABELS = {"exponential": "Exponential (b = 0)", "hyperbolic": "Hyperbolic (b fitted)",
+                "harmonic": "Harmonic (b = 1)"}
+
+
+class ResultsRequest(FitRequest):
+    years_ahead: int | None = 10  # chart range; None = to the economic limit
+
+
+def _fmt(value: float | None, digits: int = 0) -> str:
+    if value is None:
+        return "–"
+    return f"{value:,.{digits}f}"
+
+
+def _volume(value: float, unit: str) -> str:
+    return f'{_fmt(value)} <span class="fc-unit-text">{escape(unit)}</span>'
+
+
+def results_html(result: dict, years_ahead: int | None) -> str:
+    """The result panel: chart, volumes, fit parameters, model comparison, warnings."""
+    well = result["well"]
+    units = result["units"]
+    fit = result["fit"]
+    settings = result["settings"]
+    volumes = result["volumes"]
+    if well.get("id"):
+        meta = (f'{escape(well["field"])} field · {escape(well["formation"])} · UWI {escape(well["uwi"])} · '
+                f'{escape(well["product"])} well')
+        note = f'<p class="fc-note">{escape(well["note"])}</p>'
+    else:
+        meta, note = f"Uploaded {escape(well['product'])} history (not stored)", ""
+
+    tiles = (
+        ("EUR", volumes["eur"]),
+        ("Remaining", volumes["remaining"]),
+        ("Next 12 months", volumes["next_12_months"]),
+        ("Next 24 months", volumes["next_24_months"]),
+        ("Produced to date", volumes["history"]),
+    )
+    tile_html = "".join(
+        f'<div class="fc-tile"><span>{label}</span><b>{_volume(value, units["volume"])}</b></div>'
+        for label, value in tiles
+    )
+    limit_month = result["limit_month"] or "beyond the 50-year horizon"
+    terminal = (f'{settings["terminal_decline_pct"]:g} %/yr'
+                + (f' from {escape(result["terminal_switch_month"])}' if result["terminal_switch_month"] else "")
+                if settings["terminal_decline_pct"] and settings["model"] != "exponential" else "off")
+    rows = (
+        ("q<sub>i</sub> (initial rate)", f'{_fmt(fit["qi"], 1)} {escape(units["rate"])}'),
+        ("D<sub>i</sub> (initial decline)", f'{fit["di_effective"]:.1%}/yr effective · {fit["di_nominal"]:.3f}/yr nominal'),
+        ("b", f'{fit["b"]:.2f}' + (f' (limit {settings["b_max"]:g})' if settings["model"] == "hyperbolic" else "")),
+        ("R² · RMSE", f'{fit["r2"]:.3f} · {_fmt(fit["rmse"], 2)} {escape(units["rate"])}'),
+        ("Months in the fit", f'{fit["points"]} from {escape(settings["fit_start"])}'),
+        ("Terminal decline", terminal),
+        ("Economic limit", f'{_fmt(settings["economic_limit"], 2)} {escape(units["rate"])}, reached {escape(limit_month)}'),
+    )
+    fit_table = "".join(f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in rows)
+    comparison = "".join(
+        f'<tr class="{"is-selected" if name == settings["model"] else ""}"><th>{name.title()}</th>'
+        f'<td>{c["b"]:.2f}</td><td>{c["r2"]:.3f}</td><td>{_fmt(c["rmse"], 2)}</td></tr>'
+        for name, c in result["comparison"].items()
+    )
+    if result["warnings"]:
+        warnings = ('<div class="fc-warnings" role="note"><h3>Check before you trust this</h3><ul>'
+                    + "".join(f"<li>{escape(w)}</li>" for w in result["warnings"]) + "</ul></div>")
+    else:
+        warnings = '<p class="fc-ok">No warnings: the decline is consistent and the fit is tight.</p>'
+    range_note = ("Chart shows 10 years ahead; the forecast runs to the economic limit."
+                  if years_ahead and result["series"]["forecast"] else "")
+    return f"""
+<div class="fc-results" data-rate-unit="{escape(units['rate'], quote=True)}"
+     data-limit="{settings['economic_limit']:.6g}" data-fit-start="{escape(settings['fit_start'], quote=True)}">
+  <div class="fc-head">
+    <h2>{escape(well.get("name") or "Your upload")}</h2>
+    <p class="sp-muted">{meta}</p>
+    {note}
+  </div>
+  <figure class="fc-figure">{decline_charts(result, years_ahead=years_ahead)}
+    <figcaption class="sp-muted">{"Producing-day" if settings["basis"] == "producing" else "Calendar-day"} rate, log scale. Shaded: the months used in the fit.
+      {range_note}</figcaption></figure>
+  <div class="fc-tiles">{tile_html}</div>
+  <div class="fc-split">
+    <table class="fc-table"><caption>Fit: {escape(MODEL_LABELS[settings['model']])}</caption>{fit_table}</table>
+    <table class="fc-table fc-compare"><caption>All three models on the same months</caption>
+      <tr><th>Model</th><th>b</th><th>R²</th><th>RMSE</th></tr>{comparison}</table>
+  </div>
+  {warnings}
+</div>"""
+
+
+def _error_html(message: str) -> str:
+    return f'<div class="fc-results"><p class="fc-error" role="alert">{escape(message)}</p></div>'
+
+
+def _request_from_query(params) -> ResultsRequest:
+    """Build the request from GET form fields (empty fields mean "default")."""
+    values = {k: v for k, v in params.items() if v != ""}
+    if "allow_high_b" in values:
+        values["allow_high_b"] = values["allow_high_b"] in {"on", "true", "1"}
+    if values.get("years_ahead") == "all":
+        values["years_ahead"] = None
+    values.setdefault("well_id", DEFAULT_WELL)
+    values.pop("csv", None)
+    return ResultsRequest(**values)
+
+
+def _render(payload: ResultsRequest) -> tuple[str, int]:
+    try:
+        return results_html(run_fit(payload), payload.years_ahead), 200
+    except HTTPException as exc:
+        return _error_html(str(exc.detail)), exc.status_code
+
+
+def _options(selected: str, choices) -> str:
+    return "".join(
+        f'<option value="{escape(value, quote=True)}"{" selected" if value == selected else ""}>{escape(label)}</option>'
+        for value, label in choices
+    )
+
+
+def _form(payload: ResultsRequest) -> str:
+    wells = load_catalogue()["wells"].values()
+    groups = ""
+    for product, label in (("gas", "Gas wells"), ("oil", "Oil wells")):
+        choices = [(w.id, f"{w.name} ({w.field})") for w in wells if w.product == product]
+        groups += f'<optgroup label="{label}">{_options(payload.well_id or "", choices)}</optgroup>'
+    limit = "" if payload.economic_limit is None else f"{payload.economic_limit:g}"
+    return f"""
+<form class="fc-form" id="fc-form" method="get" action="/forecast#results">
+  <fieldset class="fc-source">
+    <legend>Data</legend>
+    <label class="fc-field"><span>Example well (BC, public)</span>
+      <select name="well_id" id="fc-well">{groups}</select></label>
+    <details class="fc-upload" id="fc-upload">
+      <summary>Or upload your own CSV</summary>
+      <p class="sp-muted">Two columns: date and rate per day, in the units chosen below. Daily or
+        monthly rows; a header row is fine. Up to 200 KB. The file is read in your browser,
+        sent once for the fit, and never stored. Needs JavaScript.</p>
+      <label class="fc-field"><span>File</span><input type="file" id="fc-file" accept=".csv,.txt,text/csv"></label>
+      <label class="fc-field"><span>Product</span><select name="product" id="fc-product">
+        {_options(payload.product, (("gas", "Gas"), ("oil", "Oil")))}</select></label>
+      <button type="button" class="sp-button" id="fc-clear-upload" hidden>Back to the example wells</button>
+    </details>
+  </fieldset>
+  <fieldset>
+    <legend>Fit</legend>
+    <label class="fc-field"><span>Model</span><select name="model">
+      {_options(payload.model, MODEL_LABELS.items())}</select></label>
+    <label class="fc-check"><input type="checkbox" name="allow_high_b"{" checked" if payload.allow_high_b else ""}>
+      <span>Allow b up to 2 (flagged)</span></label>
+    <label class="fc-field"><span>Fit from (blank = peak month)</span>
+      <input type="month" name="fit_start" value="{escape(payload.fit_start or "", quote=True)}"></label>
+  </fieldset>
+  <fieldset>
+    <legend>Forecast</legend>
+    <label class="fc-field"><span>Terminal decline, %/yr (0 = off)</span>
+      <input type="number" name="terminal_decline_pct" min="0" max="99" step="0.5"
+             value="{payload.terminal_decline_pct:g}"></label>
+    <label class="fc-field"><span>Economic limit, <span id="fc-limit-unit">rate per day</span> (blank = default)</span>
+      <input type="number" name="economic_limit" id="fc-limit" min="0" step="any" value="{limit}"></label>
+    <label class="fc-field"><span>Units</span><select name="units" id="fc-units">
+      {_options(payload.units, (("metric", "Metric (e3m3, m3)"), ("field", "Field (Mcf, bbl)")))}</select></label>
+    <label class="fc-field"><span>Rate basis</span><select name="basis">
+      {_options(payload.basis, (("calendar", "Calendar day"), ("producing", "Producing day")))}</select></label>
+    <label class="fc-field"><span>Chart</span><select name="years_ahead">
+      {_options("all" if payload.years_ahead is None else "10", (("10", "10 years ahead"), ("all", "To the economic limit")))}</select></label>
+  </fieldset>
+  <button class="sp-button is-primary fc-submit" type="submit">Run the forecast</button>
+</form>"""
+
+
+HOW_IT_WORKS = f"""
+<section class="sp-section fc-how" id="how-it-works">
+  <h2>How it works</h2>
+  <div class="fc-how-grid">
+    <div>
+      <h3>The fit</h3>
+      <p>Monthly volumes become calendar-day rates (volume ÷ days in the month). The fit starts at
+        the highest month in the first year, because the months before the peak are clean-up, not
+        decline. Months with no production are left out.</p>
+      <p>Each Arps model, q(t) = q<sub>i</sub> / (1 + b·D<sub>i</sub>·t)<sup>1/b</sup>, is fitted by
+        least squares on log(rate), so late months count as much as early ones. R² and RMSE are
+        reported on the rates themselves. b is held between 0 and 1 unless you allow up to 2.</p>
+    </div>
+    <div>
+      <h3>The forecast</h3>
+      <p>A hyperbolic curve keeps flattening, and with b near or above 1 its EUR grows without
+        limit. So once the decline falls to the terminal decline ({DEFAULT_TERMINAL_DECLINE_PCT:g} %/yr
+        by default) the curve turns exponential, as reserves evaluations do.</p>
+      <p>The forecast runs from the end of the history until the rate reaches the economic limit
+        (default 3 e3m3/d for gas, 0.5 m3/d for oil), for at most 50 years. EUR is the volume
+        produced to date plus that remaining volume.</p>
+    </div>
+    <div>
+      <h3>What it flags</h3>
+      <p>Short histories, b above 1, b stuck at its limit, a weak R², months with little
+        uptime, recent production that has left the curve, and remaining volume that depends
+        mostly on the far future. Each warning says what to check.</p>
+      <p>Decline curves describe a well under steady operation. They do not know about workovers,
+        new offset wells or pressure support, and they are not a reserves evaluation.</p>
+    </div>
+  </div>
+</section>"""
+
+
+def _credit() -> str:
+    catalogue = load_catalogue()
+    source = catalogue["source"]
+    return (
+        '<p class="fc-credit sp-muted">'
+        f'Data: <a href="{escape(source["url"], quote=True)}">{escape(source["name"])}</a>, monthly '
+        f'volumes through {escape(catalogue["extracted_through"])}. {escape(source["credit"])} '
+        f'<a href="{escape(source["licence_url"], quote=True)}">Licence</a>. '
+        "Well names are the regulator's records; no operator endorses this page.</p>"
+    )
+
+
+@fastapi_app.get("/forecast", include_in_schema=False)
+def forecast_page(request: Request):
+    try:
+        payload = _request_from_query(request.query_params)
+        panel, _ = _render(payload)
+    except ValidationError:
+        payload = ResultsRequest(well_id=DEFAULT_WELL)
+        panel, _ = _render(payload)
+        panel = _error_html("Some settings were not valid, so the defaults are shown.") + panel
+    script = versioned_static(STATIC_DIR / "forecast.js")
+    body = f"""
+<div class="sp-wrap sp-page fc-page">
+  <p class="sp-eyebrow">Production forecasting</p>
+  <h1>Decline curves for BC Montney wells</h1>
+  <p class="sp-lede">Pick a public well or upload your own history. The fit, the EUR to an
+    economic limit and the next 12 and 24 months update as you change the settings, with a
+    plain warning wherever the numbers deserve less trust.</p>
+  <div class="fc-layout">
+    {_form(payload)}
+    <section class="fc-panel" id="results" aria-live="polite">{panel}</section>
+  </div>
+  {HOW_IT_WORKS}
+  {_credit()}
+</div>
+<script src="{script}" defer></script>"""
+    # Always 200: a bad setting shows as a message in the panel, not as a broken page.
+    return render_page(request, title="Production forecast", description=DESCRIPTION, body=body)
+
+
+@fastapi_app.post("/forecast/results", include_in_schema=False)
+def forecast_results(payload: ResultsRequest, request: Request):
+    """The result panel alone, for static/forecast.js."""
+    check_rate(request)
+    panel, status = _render(payload)
+    return HTMLResponse(panel, status_code=status)

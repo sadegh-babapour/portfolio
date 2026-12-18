@@ -20,7 +20,8 @@ log = logging.getLogger(__name__)
 
 DESCRIPTION = (
     "Case studies of the data systems running on bizqlab.com: a live Calgary Transit map, "
-    "a Bank of Canada rates pipeline, and the automation behind the site."
+    "production forecasting for public BC wells, a Bank of Canada rates pipeline, and the "
+    "automation behind the site."
 )
 
 

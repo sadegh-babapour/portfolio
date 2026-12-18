@@ -40,7 +40,7 @@ STATIC_DIR = Path(__file__).resolve().parents[2] / "static"
 PAGES_STYLESHEET = STATIC_DIR / "pages.css"
 
 
-def _versioned(path: Path) -> str:
+def versioned_static(path: Path) -> str:
     return f"/static/{path.name}?v=" + hashlib.sha256(path.read_bytes()).hexdigest()[:12]
 
 
@@ -78,7 +78,7 @@ def render_page(request: Request, *, title: str, description: str, body: str,
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         + meta
         + head_html()
-        + f'<link rel="stylesheet" href="{_versioned(PAGES_STYLESHEET)}">'
+        + f'<link rel="stylesheet" href="{versioned_static(PAGES_STYLESHEET)}">'
         + "</head><body class=\"sp-body\">"
         + '<div class="sp-header">' + header_html(request) + "</div>"
         + f'<main id="main">{body}</main>'

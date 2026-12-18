@@ -27,6 +27,7 @@ TRACKED_PAGE_PATHS = frozenset(
         "/",
         "/resume",
         "/projects",
+        "/forecast",
         "/contact",
         "/dashboard",
         "/blog",

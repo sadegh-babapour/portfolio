@@ -88,6 +88,52 @@
       ]
     },
     {
+      "id": "production-forecast",
+      "title": "Production Forecasting",
+      "status": "Live",
+      "visibility": "public",
+      "featured": true,
+      "summary": "Arps decline-curve forecasts for public BC Montney wells: fit, EUR to an economic limit, 12- and 24-month volumes, and plain warnings where a fit deserves less trust.",
+      "problem": "A decline fit is easy to draw and easy to get wrong: ramp-up months in the fit, a b above 1 run to abandonment, or a well whose trend changed last year. Reserves work needs the judgement, not just the curve.",
+      "architecture": "BC Energy Regulator production file → extract script → bundled monthly history → Python fit service (NumPy, SciPy) → server-rendered page and JSON API.",
+      "data_sources": [
+        "BC Energy Regulator monthly production per well (Open Data Licence)"
+      ],
+      "pipeline": [
+        "Pick wells from the public file and bundle their monthly volumes and producing days",
+        "Start the fit at the peak month; leave out shut-in months",
+        "Fit exponential, hyperbolic and harmonic declines on log rate; compare R² and RMSE",
+        "Switch to a terminal decline once the decline flattens to it",
+        "Forecast to the economic limit; report EUR and 12- and 24-month volumes",
+        "Flag short histories, b above 1, weak fits, low uptime and trends that have changed"
+      ],
+      "stack": [
+        "Python",
+        "NumPy",
+        "SciPy",
+        "FastAPI",
+        "SVG",
+        "JavaScript"
+      ],
+      "outcomes": [
+        "Nine public wells to explore, or upload your own date,rate history",
+        "Metric or field units, calendar- or producing-day rates",
+        "Readable without JavaScript, so link previews and AI readers see the result",
+        "Tests that recover known parameters from synthetic curves"
+      ],
+      "limitations": [
+        "Single wells only; field roll-ups and type curves come next",
+        "Decline curves assume steady operation; this is not a reserves evaluation"
+      ],
+      "data_mode": "static_snapshot",
+      "links": [
+        {
+          "label": "Open the forecast",
+          "url": "/forecast"
+        }
+      ]
+    },
+    {
       "id": "canada-rates",
       "title": "Canada Rates Pipeline",
       "status": "Live",

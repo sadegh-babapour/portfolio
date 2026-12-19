@@ -1,163 +1,88 @@
-"""The decline chart as inline SVG, drawn on the server from a fit result (app/forecast/api.py
-run_fit). A semi-log plot, as decline curves are read: rate on a log scale against time.
+"""The single-well decline chart, drawn on the server from a fit result (app/forecast/api.py
+run_fit) with the plotter in app/forecast/plot.py.
 
-Drawn in Python so the chart appears without JavaScript (link previews, LLM readers) and the
-page script only swaps in new HTML. Colours come from CSS classes (static/forecast.css), so
-the light and dark themes apply.
+Decline curves are read on several views, and each shows something different:
+- rate against date, log rate (the default): an exponential decline is a straight line;
+- rate against cumulative: an exponential decline is straight on a *linear* rate axis, and
+  where the curve meets the economic limit is the EUR;
+- log rate against log months on production: transient (linear) flow in a fractured well
+  shows as a straight line of slope -1/2, the reason fitted b often comes out above 1.
 """
 from __future__ import annotations
 
-import math
-from html import escape
+from app.forecast.plot import Axis, Mark, Plot, Series, fmt_number, render_both
 
-# (width, height, left, right, top, bottom) in SVG units. The compact chart is drawn for
-# phones, so its labels stay readable instead of shrinking with a wide drawing.
-WIDE = (760, 380, 58, 18, 34, 34)
-COMPACT = (400, 330, 44, 10, 34, 30)
-MIN_LABEL_GAP = 44  # pixels between year labels
+X_AXES = {"date": "Date", "months": "Months on production", "cumulative": "Cumulative production"}
+SCALES = ("log", "linear")
 
 
-def _month_index(text: str) -> int:
+def month_index(text: str) -> int:
     year, month = text.split("-")
     return int(year) * 12 + int(month) - 1
 
 
-def _fmt_rate(value: float) -> str:
-    if value >= 100:
-        return f"{value:,.0f}"
-    if value >= 1:
-        return f"{value:.1f}"
-    return f"{value:.2g}"
+def decline_charts(result: dict, *, years_ahead: int | None = 10, x_axis: str = "date",
+                   x_scale: str = "linear", y_scale: str = "log") -> str:
+    return render_both(decline_plot(result, years_ahead=years_ahead, x_axis=x_axis,
+                                    x_scale=x_scale, y_scale=y_scale))
 
 
-def _tick(value: float) -> str:
-    """Axis labels stay short: 10k, 100k, 1M."""
-    if value >= 1e6:
-        return f"{value / 1e6:g}M"
-    if value >= 1e4:
-        return f"{value / 1e3:g}k"
-    return _fmt_rate(value)
-
-
-def decline_charts(result: dict, *, years_ahead: int | None = 10) -> str:
-    """Both sizes; CSS shows one (static/pages.css)."""
-    return (decline_chart(result, years_ahead=years_ahead, size=WIDE, cls="is-wide")
-            + decline_chart(result, years_ahead=years_ahead, size=COMPACT, cls="is-compact"))
-
-
-def decline_chart(result: dict, *, years_ahead: int | None = 10, size=WIDE, cls: str = "") -> str:
-    WIDTH, HEIGHT, LEFT, RIGHT, TOP, BOTTOM = size
+def decline_plot(result: dict, *, years_ahead: int | None = 10, x_axis: str = "date",
+                 x_scale: str = "linear", y_scale: str = "log") -> Plot:
     unit = result["units"]["rate"]
-    history = [(m, r) for m, r in result["series"]["history"]]
+    volume_unit = result["units"]["volume"]
+    history = result["series"]["history"]
     fitted = result["series"]["fitted"]
     forecast = result["series"]["forecast"]
     limit = result["settings"]["economic_limit"]
 
-    start = _month_index(history[0][0])
-    last_history = _month_index(history[-1][0])
-    end = last_history
-    if forecast:
-        end = _month_index(forecast[-1][0])
-        if years_ahead is not None:
-            end = min(end, last_history + 12 * years_ahead)
-    end = max(end, start + 12)
-    forecast = [(m, r) for m, r in forecast if _month_index(m) <= end]
+    first = month_index(history[0][0])
+    last_history = month_index(history[-1][0])
+    if forecast and years_ahead is not None:
+        forecast = [p for p in forecast if month_index(p[0]) <= last_history + 12 * years_ahead]
 
-    rates = [r for _, r in history if r > 0] + [r for _, r in fitted if r > 0] + [r for _, r in forecast if r > 0]
-    rates.append(limit)
-    top_rate = max(rates)
-    low_rate = max(min(rates), top_rate / 1e4)
-    y_lo = math.floor(math.log10(low_rate))
-    y_hi = math.ceil(math.log10(top_rate))
-    if y_hi == y_lo:
-        y_hi += 1
+    def x_of(point) -> float:
+        if x_axis == "cumulative":
+            return point[2]
+        offset = month_index(point[0]) + 0.5
+        return offset - first if x_axis == "months" else offset
 
-    plot_w = WIDTH - LEFT - RIGHT
-    plot_h = HEIGHT - TOP - BOTTOM
+    fit_start = month_index(result["settings"]["fit_start"])
+    if x_axis == "cumulative":
+        shade = tuple(result["fit_window_cumulative"])
+        x = Axis("number", log=x_scale == "log", label=f"cumulative, {volume_unit}")
+    elif x_axis == "months":
+        shade = (fit_start - first, last_history + 1 - first)
+        x = Axis("number", log=x_scale == "log", label="months on production")
+    else:
+        shade = (fit_start, last_history + 1)
+        end = month_index(forecast[-1][0]) + 1 if forecast else last_history + 1
+        x = Axis("month", lo=first, hi=max(end, first + 12))
+    if x.log and shade[0] <= 0:  # the fit window cannot start at zero on a log axis
+        shade = (min(x_of(p) for p in history), shade[1])
 
-    def x(month_index: float) -> float:
-        return LEFT + (month_index - start) / (end - start) * plot_w
-
-    def y(rate: float) -> float:
-        rate = max(rate, 10 ** y_lo)
-        return TOP + (y_hi - math.log10(rate)) / (y_hi - y_lo) * plot_h
-
-    parts = [
-        f'<svg class="fc-chart {cls}" viewBox="0 0 {WIDTH} {HEIGHT}" role="img" '
-        f'aria-label="{escape(_summary(result), quote=True)}" xmlns="http://www.w3.org/2000/svg">'
+    inside = [p for p in history if month_index(p[0]) >= fit_start]
+    outside = [p for p in history if month_index(p[0]) < fit_start]
+    series = [
+        Series("points", "fc-point is-outside", [(x_of(p), p[1]) for p in outside],
+               titles=[f"{p[0]}: {fmt_number(p[1])} {unit}" for p in outside]),
+        Series("points", "fc-point", [(x_of(p), p[1]) for p in inside], label="history",
+               titles=[f"{p[0]}: {fmt_number(p[1])} {unit}" for p in inside]),
+        Series("line", "fc-fit", [(x_of(p), p[1]) for p in fitted], label="fit"),
     ]
+    # The forecast starts where the fit ends on a time axis. On a cumulative axis the fit runs on
+    # its own cumulative and the forecast on the actual one, so they are drawn apart.
+    joined = ([fitted[-1]] if fitted and x_axis != "cumulative" else []) + list(forecast)
+    series.append(Series("line", "fc-forecast", [(x_of(p), p[1]) for p in joined], label="forecast"))
 
-    # Fit window: from the fit start to the end of the history.
-    fit_start = _month_index(result["settings"]["fit_start"])
-    parts.append(f'<rect class="fc-window" x="{x(fit_start):.1f}" y="{TOP}" '
-                 f'width="{x(last_history + 1) - x(fit_start):.1f}" height="{plot_h}"/>')
-
-    # Grid and y labels: every decade, plus 2 and 5 when there are few decades.
-    minors = (1, 2, 5) if y_hi - y_lo <= 3 else (1,)
-    for decade in range(y_lo, y_hi + 1):
-        for step in minors:
-            value = step * 10 ** decade
-            if not 10 ** y_lo <= value <= 10 ** y_hi:
-                continue
-            cls = "fc-grid" if step == 1 else "fc-grid is-minor"
-            parts.append(f'<line class="{cls}" x1="{LEFT}" x2="{WIDTH - RIGHT}" y1="{y(value):.1f}" y2="{y(value):.1f}"/>')
-            parts.append(f'<text class="fc-tick" x="{LEFT - 6}" y="{y(value) + 4:.1f}" text-anchor="end">{_tick(value)}</text>')
-
-    # X labels: years, thinned so they never crowd.
-    years = range(start // 12 + 1, end // 12 + 1)
-    year_px = 12 * plot_w / (end - start)
-    every = next(step for step in (1, 2, 5, 10, 20) if step * year_px >= MIN_LABEL_GAP or step == 20)
-    for year in years:
-        if year % every:
-            continue
-        xi = x(year * 12)
-        parts.append(f'<line class="fc-grid is-minor" x1="{xi:.1f}" x2="{xi:.1f}" y1="{TOP}" y2="{TOP + plot_h}"/>')
-        parts.append(f'<text class="fc-tick" x="{xi:.1f}" y="{HEIGHT - BOTTOM + 18}" text-anchor="middle">{year}</text>')
-    parts.append(f'<text class="fc-tick fc-unit" x="4" y="{TOP - 12}">{escape(unit)}</text>')
-
-    # Economic limit.
-    parts.append(f'<line class="fc-limit" x1="{LEFT}" x2="{WIDTH - RIGHT}" y1="{y(limit):.1f}" y2="{y(limit):.1f}"/>')
-    parts.append(f'<text class="fc-tick fc-limit-label" x="{WIDTH - RIGHT - 4}" y="{y(limit) - 6:.1f}" '
-                 f'text-anchor="end">economic limit {_fmt_rate(limit)}</text>')
-
-    # Terminal-decline switch, when it falls inside the chart.
+    marks = [Mark("fc-limit", y=limit, label=f"economic limit {fmt_number(limit)}")]
     switch = result.get("terminal_switch_month")
-    if switch and start <= _month_index(switch) <= end:
-        xs = x(_month_index(switch))
-        parts.append(f'<line class="fc-switch" x1="{xs:.1f}" x2="{xs:.1f}" y1="{TOP}" y2="{TOP + plot_h}"/>')
-        # Label on whichever side of the line has room.
-        near_right = xs > WIDTH - RIGHT - 110
-        anchor, dx = ("end", -4) if near_right else ("start", 4)
-        parts.append(f'<text class="fc-tick" x="{xs + dx:.1f}" y="{TOP + 12}" text-anchor="{anchor}">terminal decline</text>')
-
-    # History points (zero months cannot sit on a log scale and are left off).
-    for month, rate in history:
-        if rate <= 0:
-            continue
-        cls = "fc-point" if _month_index(month) >= fit_start else "fc-point is-outside"
-        parts.append(f'<circle class="{cls}" cx="{x(_month_index(month) + 0.5):.1f}" cy="{y(rate):.1f}" r="2.6">'
-                     f'<title>{escape(month)}: {_fmt_rate(rate)} {escape(unit)}</title></circle>')
-
-    def path(points, cls):
-        coords = [f"{x(_month_index(m) + 0.5):.1f},{y(r):.1f}" for m, r in points if r > 0]
-        if len(coords) >= 2:
-            parts.append(f'<polyline class="{cls}" points="{" ".join(coords)}"/>')
-
-    path(fitted, "fc-fit")
-    path(([fitted[-1]] if fitted else []) + list(forecast), "fc-forecast")
-
-    # Legend.
-    legend = (("fc-point", "history"), ("fc-fit", "fit"), ("fc-forecast", "forecast"))
-    lx = max(LEFT, 4 + 7 * len(unit) + 14)  # after the unit label (about 7 units a character)
-    for cls, label in legend:
-        if cls == "fc-point":
-            parts.append(f'<circle class="{cls}" cx="{lx + 5}" cy="{TOP - 16}" r="3"/>')
-        else:
-            parts.append(f'<line class="{cls}" x1="{lx}" x2="{lx + 16}" y1="{TOP - 16}" y2="{TOP - 16}"/>')
-        parts.append(f'<text class="fc-tick" x="{lx + 22}" y="{TOP - 12}">{label}</text>')
-        lx += 92 if WIDTH > 500 else 76
-    parts.append("</svg>")
-    return "".join(parts)
+    if switch:
+        at = next((p for p in fitted + list(forecast) if p[0] == switch), None)
+        if at is not None:
+            marks.append(Mark("fc-switch", x=x_of(at), label="terminal decline"))
+    return Plot(x=x, y=Axis("number", log=y_scale == "log", label=unit), series=series,
+                marks=marks, shade=shade, aria=_summary(result))
 
 
 def _summary(result: dict) -> str:
@@ -165,3 +90,123 @@ def _summary(result: dict) -> str:
     name = result["well"].get("name") or "Well"
     return (f"{name}: {result['settings']['model']} decline, b = {fit['b']:.2f}, "
             f"EUR {result['volumes']['eur']:,.0f} {result['units']['volume']}.")
+
+
+# --- field page (app/pages/forecast_field.py) ----------------------------------------------------
+
+FIELD_X_AXES = {"time": "Time", "cumulative": "Cumulative production"}
+VINTAGE_SLOTS = 8  # CSS classes fc-v1 .. fc-v8, in fixed year order (static/pages.css)
+
+
+def vintage_class(index: int) -> str:
+    """Colour slot for the index-th vintage (oldest first). A ninth vintage would reuse a
+    colour, so years past the eighth share the last slot."""
+    return f"fc-v{min(index, VINTAGE_SLOTS - 1) + 1}"
+
+
+def rollup_plot(result: dict, *, years_ahead: int | None = 10, x_axis: str = "time",
+                x_scale: str = "linear", y_scale: str = "linear") -> Plot:
+    """The field rate. On a linear rate-against-date view it is the classic layer cake: one
+    band per vintage year, stacked, so you see what each year's wells add. Stacking has no
+    meaning on a log axis, so other views show the total."""
+    roll = result["rollup"]
+    unit, volume_unit = result["units"]["rate"], result["units"]["volume"]
+    months = roll["months"]
+    last = month_index(result["last_history"])
+    keep = [i for i, m in enumerate(months)
+            if years_ahead is None or month_index(m) <= last + 12 * years_ahead]
+    first = month_index(months[0])
+
+    if x_axis == "cumulative":
+        x = Axis("number", log=x_scale == "log", label=f"field cumulative, {volume_unit}")
+        xs = {i: roll["cumulative"][i] for i in keep}
+    else:
+        x = Axis("month", lo=first, hi=month_index(months[keep[-1]]) + 1)
+        xs = {i: month_index(months[i]) + 0.5 for i in keep}
+    history_i = [i for i in keep if month_index(months[i]) <= last]
+    forecast_i = [i for i in keep if month_index(months[i]) >= last]
+
+    series: list[Series] = []
+    marks: list[Mark] = []
+    stacked = x_axis == "time" and y_scale == "linear"
+    if stacked:
+        base = [0.0] * len(months)
+        for n, (year, rates) in enumerate(sorted(result["rollup"]["by_vintage"].items())):
+            top = [b + r for b, r in zip(base, rates)]
+            series.append(Series("band", f"fc-layer {vintage_class(n)}",
+                                 [(xs[i], base[i], top[i]) for i in keep], label=year))
+            base = top
+        series.append(Series("line", "fc-total", [(xs[i], roll["total"][i]) for i in keep]))
+    else:
+        series.append(Series("line", "fc-fit", [(xs[i], roll["total"][i]) for i in history_i], label="history"))
+        series.append(Series("line", "fc-forecast", [(xs[i], roll["total"][i]) for i in forecast_i], label="forecast"))
+    if x_axis == "time":
+        marks.append(Mark("fc-switch", x=last + 1, label="forecast →"))
+    aria = (f"{result['field']['name']}: field rate of {len(result['settings']['wells'])} wells, "
+            f"EUR {result['volumes']['eur']:,.0f} {volume_unit}.")
+    return Plot(x=x, y=Axis("number", log=y_scale == "log", label=unit), series=series, marks=marks, aria=aria)
+
+
+def type_curve_plot(result: dict, *, years_ahead: int | None = 10, x_axis: str = "time",
+                    x_scale: str = "linear", y_scale: str = "log") -> Plot | None:
+    """The type curve: every well shifted to start at its peak month (faint lines), the P10-P90
+    range, the mean or P50, and the Arps curve fitted to it."""
+    tc = result["type_curve"]
+    if tc is None:
+        return None
+    normalized = result["settings"]["normalize"]
+    unit = "rate ÷ peak rate" if normalized else result["units"]["rate"]
+    stat_label = "mean" if result["settings"]["stat"] == "mean" else "P50"
+    days = 365.25 / 12
+    n = len(tc["months"])
+    curve = tc["curve"]
+    if years_ahead is not None:
+        curve = [p for p in curve if p[0] <= n + 12 * years_ahead]
+
+    def cum_of(rates):
+        out, total = [], 0.0
+        for r in rates:
+            out.append(total + r * days / 2)
+            total += r * days
+        return out
+
+    if x_axis == "cumulative":
+        x = Axis("number", log=x_scale == "log", label=f"cumulative per well, {result['units']['volume']}"
+                 if not normalized else "cumulative, peak-rate months")
+        stat_x = tc["cumulative"]
+    else:
+        x = Axis("number", log=x_scale == "log", label="months from peak")
+        stat_x = [m - 0.5 for m in tc["months"]]
+
+    series = []
+    for rates in tc["wells_aligned"]:
+        xs = cum_of(rates) if x_axis == "cumulative" else [i + 0.5 for i in range(len(rates))]
+        series.append(Series("line", "fc-well-line", list(zip(xs, rates))))
+    series.append(Series("band", "fc-band", [(stat_x[i], tc["p90"][i], tc["p10"][i]) for i in range(n)],
+                         label="P10–P90"))
+    series.append(Series("points", "fc-point", list(zip(stat_x, tc["stat"])), label=stat_label,
+                         titles=[f"month {m}: {fmt_number(q)} ({w} wells with data)"
+                                 for m, q, w in zip(tc["months"], tc["stat"], tc["with_data"])]))
+    if curve:
+        cx = [p[2] for p in curve] if x_axis == "cumulative" else [p[0] - 0.5 for p in curve]
+        series.append(Series("line", "fc-forecast", list(zip(cx, [p[1] for p in curve])), label="type curve"))
+    marks = []
+    if not normalized:
+        limit = result["settings"]["economic_limit"]
+        marks.append(Mark("fc-limit", y=limit, label=f"economic limit {fmt_number(limit)}"))
+    if tc["fit_months"] < n:
+        at = stat_x[tc["fit_months"]] if tc["fit_months"] < len(stat_x) else stat_x[-1]
+        marks.append(Mark("fc-switch", x=at, label="< half the wells have data →"))
+    # Shut-in months pull single wells towards zero; on a log axis that would stretch the scale
+    # over decades of nothing. The axis stops a little below the lowest of the summary lines.
+    floor = None
+    if y_scale == "log":
+        lows = [v for v in tc["stat"] + tc["p90"] if v > 0]
+        if not normalized:
+            lows.append(result["settings"]["economic_limit"])
+        floor = min(lows) / 2 if lows else None
+    fit = tc["fit"]
+    aria = (f"Type curve of {tc['wells']} wells aligned at peak: {stat_label} rate"
+            + (f", Arps b = {fit['b']:.2f}" if fit else "") + ".")
+    return Plot(x=x, y=Axis("number", log=y_scale == "log", label=unit, lo=floor), series=series,
+                marks=marks, aria=aria)

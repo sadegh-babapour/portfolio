@@ -100,6 +100,7 @@ def _import_pages():
     import app.pages.not_found  # noqa: F401  (replaces NiceGUI's default 404 page)
     import app.pages.llms_txt  # noqa: F401  (/llms.txt for AI readers)
     import app.pages.forecast  # noqa: F401  (/forecast, decline curves)
+    import app.pages.forecast_field  # noqa: F401  (/forecast/field, roll-up and type curve)
 
 
 # ── run ───────────────────────────────────────────────────────────

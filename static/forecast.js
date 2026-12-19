@@ -36,6 +36,10 @@
       basis: data.get("basis"),
       fit_start: data.get("fit_start") || null,
       years_ahead: data.get("years_ahead") === "all" ? null : 10,
+      // Chart view: what goes along the bottom, and linear or log scales.
+      x_axis: data.get("x_axis"),
+      x_scale: data.get("x_scale"),
+      y_scale: data.get("y_scale"),
     };
     if (uploadText !== null) {
       body.csv = uploadText;

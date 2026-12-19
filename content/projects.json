@@ -93,7 +93,7 @@
       "status": "Live",
       "visibility": "public",
       "featured": true,
-      "summary": "Arps decline-curve forecasts for public BC Montney wells: fit, EUR to an economic limit, 12- and 24-month volumes, and plain warnings where a fit deserves less trust.",
+      "summary": "Arps decline-curve forecasts for public BC Montney wells: single-well fits with EUR and plain warnings, plus a 35-well field roll-up by vintage and a type curve with its P10-P90 range.",
       "problem": "A decline fit is easy to draw and easy to get wrong: ramp-up months in the fit, a b above 1 run to abandonment, or a well whose trend changed last year. Reserves work needs the judgement, not just the curve.",
       "architecture": "BC Energy Regulator production file → extract script → bundled monthly history → Python fit service (NumPy, SciPy) → server-rendered page and JSON API.",
       "data_sources": [
@@ -105,7 +105,8 @@
         "Fit exponential, hyperbolic and harmonic declines on log rate; compare R² and RMSE",
         "Switch to a terminal decline once the decline flattens to it",
         "Forecast to the economic limit; report EUR and 12- and 24-month volumes",
-        "Flag short histories, b above 1, weak fits, low uptime and trends that have changed"
+        "Flag short histories, b above 1, weak fits, low uptime and trends that have changed",
+        "Fit every well in a field, add the forecasts up by vintage year, and align the wells at their peak month for a type curve"
       ],
       "stack": [
         "Python",
@@ -116,13 +117,15 @@
         "JavaScript"
       ],
       "outcomes": [
-        "Nine public wells to explore, or upload your own date,rate history",
+        "Nine example wells and a 35-well field to explore, or upload your own date,rate history",
+        "Field roll-up stacked by vintage, type curve with P10-P90 range, and the spread of single-well EURs",
+        "Rate against date, months or cumulative, on linear or log axes",
         "Metric or field units, calendar- or producing-day rates",
         "Readable without JavaScript, so link previews and AI readers see the result",
         "Tests that recover known parameters from synthetic curves"
       ],
       "limitations": [
-        "Single wells only; field roll-ups and type curves come next",
+        "One field group so far; no water or GOR forecasts yet",
         "Decline curves assume steady operation; this is not a reserves evaluation"
       ],
       "data_mode": "static_snapshot",
@@ -130,6 +133,10 @@
         {
           "label": "Open the forecast",
           "url": "/forecast"
+        },
+        {
+          "label": "Field roll-up and type curve",
+          "url": "/forecast/field"
         }
       ]
     },

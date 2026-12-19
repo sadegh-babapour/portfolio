@@ -83,8 +83,12 @@ class Forecast:
     next_24_months: float
     economic_limit: float
     limit_date: date | None  # when the rate reaches the limit; None if beyond the horizon
-    forecast_months: list[tuple[date, float]]  # (month, rate) after the history, to the limit
-    fitted_months: list[tuple[date, float]]  # (month, rate) of the curve over the fit window
+    # (month, rate, cumulative at mid-month) after the history, to the limit. The cumulative
+    # continues from the actual volume produced, so rate-cumulative plots join up.
+    forecast_months: list[tuple[date, float, float]]
+    # (month, rate, cumulative) of the curve over the fit window; the cumulative is the curve's
+    # own, added to the actual volume produced before the fit start.
+    fitted_months: list[tuple[date, float, float]]
     warnings: tuple[str, ...]
 
 
@@ -96,7 +100,10 @@ def forecast(
     terminal_decline: float | None = 0.06,
     economic_limit: float,
     fit_start: date | None = None,
+    compare: bool = True,
 ) -> Forecast:
+    """compare=False fits only `model` (the field roll-up fits many wells and needs no
+    side-by-side comparison); `fits` then holds that one model."""
     if model not in MODELS:
         raise ValueError(f"model must be one of {', '.join(MODELS)}")
     if not 0 < b_max <= B_EXTENDED_MAX:
@@ -117,7 +124,7 @@ def forecast(
     t = np.array([month_time(start, m.month) for m in used])
     q = np.array([m.rate for m in used])
 
-    fits = {name: fit_arps(t, q, name, b_max) for name in MODELS}
+    fits = {name: fit_arps(t, q, name, b_max) for name in (MODELS if compare else (model,))}
     fit = fits[model]
     # The terminal decline caps a flattening curve; an exponential one never flattens.
     curve = fit.curve(terminal_decline if model != "exponential" else None)
@@ -134,15 +141,21 @@ def forecast(
 
     history_cumulative = float(sum(m.volume for m in history))
     remaining = volume_between(t_last, t_end)
+    cum_at_last = float(curve.cumulative(t_last))
     forecast_months = []
     month_index = 1
     while True:
         t_mid = t_last + (month_index - 0.5) / 12
         if t_mid > t_end:
             break
-        forecast_months.append((add_months(last, month_index), float(curve.rate(t_mid))))
+        forecast_months.append((add_months(last, month_index), float(curve.rate(t_mid)),
+                                history_cumulative + float(curve.cumulative(t_mid)) - cum_at_last))
         month_index += 1
-    fitted = [(m.month, float(curve.rate(month_time(start, m.month)))) for m in window]
+    before_fit = float(sum(m.volume for m in history if m.month < start))
+    fitted = []
+    for m in window:
+        t_mid = month_time(start, m.month)
+        fitted.append((m.month, float(curve.rate(t_mid)), before_fit + float(curve.cumulative(t_mid))))
 
     limit_date = None
     if not capped and t_limit > t_last:
@@ -190,7 +203,7 @@ def _warnings(fit, history, window, used, curve, start, t_last, t_end, remaining
     skipped = len(window) - len(used)
     if skipped:
         notes.append(f"{skipped} month{'s' if skipped != 1 else ''} with no production "
-                     "were left out of the fit.")
+                     f"{'were' if skipped != 1 else 'was'} left out of the fit.")
     part_months = [m for m in used if m.producing_days is not None
                    and m.producing_days < 0.5 * days_in_month(m.month)]
     if len(part_months) > PART_MONTH_SHARE * len(used):

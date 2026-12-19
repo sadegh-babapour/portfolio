@@ -236,3 +236,35 @@
 .fc-how h3 { margin: 0 0 0.35rem; font-size: 1.1rem; }
 .fc-how p { margin: 0 0 0.6rem; color: var(--bq-muted); }
 .fc-credit { margin-top: 1rem; font-size: 0.85rem; }
+.fc-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+.fc-hint { margin: -0.3rem 0 0.65rem; font-size: 0.8rem; }
+/* /forecast/field */
+.fc-tabs { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.25rem 0 0.75rem; }
+.fc-tabs a { padding: 0.35rem 0.8rem; border: 1px solid var(--bq-line); border-radius: 999px; color: var(--bq-ink); font-size: 0.9rem; font-weight: 600; text-decoration: none; }
+.fc-tabs a:hover { border-color: var(--bq-blue); }
+.fc-tabs a.is-current { background: var(--bq-blue); border-color: var(--bq-blue); color: #fff; }
+.fc-subhead { margin: 1.5rem 0 0; font-size: 1.1rem; }
+.fc-small { font-size: 0.8rem; }
+.fc-year { display: flex; flex-wrap: wrap; gap: 0 0.75rem; align-items: center; margin-bottom: 0.4rem; }
+.fc-year b { width: 100%; font-size: 0.8rem; color: var(--bq-muted); }
+.fc-year .fc-check { margin-bottom: 0.2rem; font-size: 0.85rem; }
+.fc-actions { display: flex; gap: 0.4rem; margin-bottom: 0.5rem; }
+.fc-actions .sp-button { padding: 0.25rem 0.7rem; font-size: 0.85rem; }
+.fc-scroll { overflow-x: auto; }
+.fc-wells-table { margin-top: 1rem; }
+.fc-wells-table summary { cursor: pointer; color: var(--bq-blue); font-weight: 600; }
+.fc-wells-table td { font-variant-numeric: tabular-nums; }
+.fc-chart .fc-well-line { fill: none; stroke: var(--bq-muted); stroke-width: 1; opacity: 0.22; }
+.fc-chart .fc-band { fill: var(--bq-blue); opacity: 0.16; }
+.fc-chart .fc-total { fill: none; stroke: var(--bq-ink); stroke-width: 1.5; }
+/* Vintage layers: the reference categorical palette in fixed year order (validated on the
+   white and navy surfaces); the panel-coloured edge keeps a gap between bands. */
+.fc-chart .fc-layer { stroke: var(--bq-panel); stroke-width: 1; }
+.fc-v1 { --fc-v: #257de0; } .fc-v2 { --fc-v: #f47230; } .fc-v3 { --fc-v: #00b894; } .fc-v4 { --fc-v: #f2a600; }
+.fc-v5 { --fc-v: #ee7fac; } .fc-v6 { --fc-v: #008a17; } .fc-v7 { --fc-v: #6a4ce2; } .fc-v8 { --fc-v: #ec4647; }
+html[data-theme="dark"] .fc-v1 { --fc-v: #338ced; } html[data-theme="dark"] .fc-v2 { --fc-v: #e76624; }
+html[data-theme="dark"] .fc-v3 { --fc-v: #00a888; } html[data-theme="dark"] .fc-v4 { --fc-v: #d28e05; }
+html[data-theme="dark"] .fc-v5 { --fc-v: #e24d8b; } html[data-theme="dark"] .fc-v6 { --fc-v: #0aac23; }
+html[data-theme="dark"] .fc-v7 { --fc-v: #9887ef; } html[data-theme="dark"] .fc-v8 { --fc-v: #eb6263; }
+.fc-chart .fc-layer, .fc-chart rect.fc-layer { fill: var(--fc-v); }
+.fc-swatch { display: inline-block; width: 0.75rem; height: 0.75rem; margin-right: 0.4rem; border-radius: 3px; background: var(--fc-v); vertical-align: -1px; }

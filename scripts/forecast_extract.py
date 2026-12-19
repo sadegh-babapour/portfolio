@@ -7,6 +7,9 @@ Downloads (about 400 MB in all; kept in --cache so a rerun is quick):
   prod_csv.zip      monthly production per well completion, 1954 to date
   drill_csv.zip     code tables (field areas, formations)
   well_index.csv    well names
+and writes two files:
+  content/forecast/wells.json   the hand-picked example wells (WELLS below)
+  content/forecast/field.json   a field group for the roll-up and type curve (FIELD below)
 from https://www.bc-er.ca/data-reports/data-centre/ . Licence: BC Energy Regulator Open Data
 Licence (https://bc-er.ca/files/gis/BCER-Open-Data-Licence.pdf), which allows reuse with the
 credit line written into the output.
@@ -15,6 +18,11 @@ The wells were picked from completions whose first production was in 2012-2019 a
 produced in 2026: a spread of clean Montney gas and oil declines, two that want b above 1,
 and one whose recent production broke away from its decline. Only the primary product's
 monthly volume and producing days are kept.
+
+The field group is chosen by rule, not by hand, so it carries no survivor bias from picking
+good wells: every completion whose name, map sheet and formation match FIELD, with true first
+production (first month's cumulative equals its volume) in the years given. Wells that stopped
+early stay in.
 """
 from __future__ import annotations
 
@@ -30,6 +38,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "content" / "forecast" / "wells.json"
+FIELD_OUTPUT = ROOT / "content" / "forecast" / "field.json"
 BASE = "https://iris.bcogc.ca/download/"
 FILES = ("prod_csv.zip", "drill_csv.zip", "well_index.csv")
 PRODUCTION_FILES = ("zone_prd_2007_to_2015.csv", "zone_prd_2016_to_2024.csv", "zone_prd_2025_to_present.csv")
@@ -49,6 +58,20 @@ WELLS = (
     ("29395", "00", "gas", "A messy one: production stepped up again late in life. Watch the "
                            "warnings, then move the fit start past the change."),
 )
+# The field group: one operator's Montney gas development at Swan Lake (Heritage area),
+# pads brought on from 2012 to 2019.
+FIELD = {
+    "id": "swan-lake",
+    "name": "Swan Lake Montney gas pads",
+    "name_prefix": "MURPHY HZ SWAN",
+    "map_sheet": "093-P-09",
+    "formation_code": "5000",  # Montney
+    "first_years": (2012, 2022),
+    "product": "gas",
+    "note": ("Every horizontal Montney gas well on this operator's Swan Lake pads (map sheet "
+             "093-P-09) that started producing from 2012 on: a real development programme, "
+             "drilled pad by pad."),
+}
 PRODUCT_COLUMNS = {"gas": "Gas_prod_vol (e3m3)", "oil": "Oil_prod_vol (m3)"}
 UNITS = {"gas": "e3m3", "oil": "m3"}
 
@@ -93,38 +116,38 @@ def main() -> None:
     args = parser.parse_args()
     fetch(args.cache)
 
+    names = well_names(args.cache)
+    field_wa = {wa for wa, name in names.items()
+                if name.startswith(FIELD["name_prefix"]) and FIELD["map_sheet"] in name}
     wanted = {(wa, event): (product, note) for wa, event, product, note in WELLS}
-    history: dict[tuple[str, str], list] = {key: [] for key in wanted}
+    history: dict[tuple[str, str], list] = {}
     first_row: dict[tuple[str, str], dict] = {}
     for member in PRODUCTION_FILES:
         for row in zip_csv(args.cache / "prod_csv.zip", member):
             key = (row["Wa_num"], row["Compltn_event_seq"])
-            if key not in wanted:
+            if key in wanted:
+                product = wanted[key][0]
+            elif key[0] in field_wa and row["Formtn_code"] == FIELD["formation_code"]:
+                product = FIELD["product"]
+            else:
                 continue
-            product = wanted[key][0]
             period = row["Prod_period"]
-            history[key].append([f"{period[:4]}-{period[4:]}", float(row[PRODUCT_COLUMNS[product]] or 0),
-                                 float(row["Prod_days"] or 0)])
+            history.setdefault(key, []).append(
+                [f"{period[:4]}-{period[4:]}", float(row[PRODUCT_COLUMNS[product]] or 0),
+                 float(row["Prod_days"] or 0)])
             first_row.setdefault(key, row)
 
     codes = zip_csv(args.cache / "drill_csv.zip", "codes.csv")
     formations = {c["Code"]: c["Description"] for c in codes if c["Table ID"] == "FORT"}
     areas = {a["Area Code"]: a["Area Desc"] for a in zip_csv(args.cache / "drill_csv.zip", "area.csv")}
-    with open(args.cache / "well_index.csv", encoding="latin-1", newline="") as handle:
-        reader = csv.reader(handle)
-        header = [h.strip() for h in next(reader)]
-        names = {}
-        for row in reader:
-            names.setdefault(row[header.index("WA")].strip(), " ".join(row[header.index("Well Name")].split()))
 
-    wells = []
-    for wa, event, product, note in WELLS:
+    def record(wa: str, event: str, product: str, note: str) -> dict:
         key = (wa, event)
-        rows = sorted(history[key])
+        rows = sorted(history.get(key, []))
         if not rows:
             raise SystemExit(f"well {wa}/{event} not found in the production files")
         first = first_row[key]
-        wells.append({
+        return {
             "id": f"{wa}-{event}",
             "name": names.get(wa, f"WA {wa}"),
             "uwi": first["UWI"],
@@ -134,11 +157,46 @@ def main() -> None:
             "unit": UNITS[product],
             "note": note,
             "months": rows,  # [YYYY-MM, volume in the month, producing days]
-        })
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"source": SOURCE, "extracted_through": max(w["months"][-1][0] for w in wells), "wells": wells}
-    OUTPUT.write_text(json.dumps(payload, separators=(",", ":")) + "\n", encoding="utf-8")
-    print(f"wrote {OUTPUT.relative_to(ROOT)}: {len(wells)} wells", file=sys.stderr)
+        }
+
+    wells = [record(wa, event, product, note) for wa, event, product, note in WELLS]
+    write(OUTPUT, {"source": SOURCE, "extracted_through": max(w["months"][-1][0] for w in wells),
+                   "wells": wells})
+
+    # The field group: true first production inside the years, primary product gas.
+    lo, hi = FIELD["first_years"]
+    members = []
+    for (wa, event), row in sorted(first_row.items()):
+        if wa not in field_wa or (wa, event) in wanted and wanted[(wa, event)][0] != FIELD["product"]:
+            continue
+        first_volume = float(row[PRODUCT_COLUMNS[FIELD["product"]]] or 0)
+        first_cum = float(row["Gas_prod_cum (e3m3)"] or 0)
+        if not lo <= int(row["Prod_period"][:4]) <= hi or abs(first_cum - first_volume) > 1:
+            continue  # started before the window, or the file does not hold its first month
+        members.append(record(wa, event, FIELD["product"], "One of the Swan Lake field wells."))
+    members.sort(key=lambda w: (w["months"][0][0], w["id"]))
+    field = {k: FIELD[k] for k in ("id", "name", "map_sheet", "product", "note")}
+    field["formation"] = members[0]["formation"] if members else ""
+    field["area"] = members[0]["field"] if members else ""
+    field["wells"] = [w["id"] for w in members]
+    write(FIELD_OUTPUT, {"source": SOURCE, "extracted_through": max(w["months"][-1][0] for w in members),
+                         "fields": [field], "wells": members})
+
+
+def well_names(cache: Path) -> dict[str, str]:
+    with open(cache / "well_index.csv", encoding="latin-1", newline="") as handle:
+        reader = csv.reader(handle)
+        header = [h.strip() for h in next(reader)]
+        names = {}
+        for row in reader:
+            names.setdefault(row[header.index("WA")].strip(), " ".join(row[header.index("Well Name")].split()))
+    return names
+
+
+def write(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, separators=(",", ":")) + "\n", encoding="utf-8")
+    print(f"wrote {path.relative_to(ROOT)}: {len(payload['wells'])} wells", file=sys.stderr)
 
 
 if __name__ == "__main__":

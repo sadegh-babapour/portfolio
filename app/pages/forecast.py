@@ -12,7 +12,7 @@ from html import escape
 from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse
 from nicegui import app as fastapi_app
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 
 from app.forecast.api import (
     DEFAULT_TERMINAL_DECLINE_PCT,
@@ -20,7 +20,7 @@ from app.forecast.api import (
     check_rate,
     run_fit,
 )
-from app.forecast.chart import decline_charts
+from app.forecast.chart import X_AXES, decline_charts
 from app.forecast.data import load_catalogue
 from app.pages.static_site import STATIC_DIR, render_page, versioned_static
 
@@ -36,6 +36,18 @@ MODEL_LABELS = {"exponential": "Exponential (b = 0)", "hyperbolic": "Hyperbolic 
 
 class ResultsRequest(FitRequest):
     years_ahead: int | None = 10  # chart range; None = to the economic limit
+    x_axis: str = Field(default="date", pattern="^(date|months|cumulative)$")
+    x_scale: str = Field(default="linear", pattern="^(linear|log)$")
+    y_scale: str = Field(default="log", pattern="^(linear|log)$")
+
+
+def page_tabs(current: str) -> str:
+    """Links between the single-well and field pages."""
+    tabs = (("well", "/forecast", "Single well"), ("field", "/forecast/field", "Field roll-up and type curve"))
+    links = "".join(
+        f'<a href="{href}"{" aria-current=\"page\" class=\"is-current\"" if key == current else ""}>{label}</a>'
+        for key, href, label in tabs)
+    return f'<nav class="fc-tabs" aria-label="Forecast pages">{links}</nav>'
 
 
 def _fmt(value: float | None, digits: int = 0) -> str:
@@ -48,7 +60,26 @@ def _volume(value: float, unit: str) -> str:
     return f'{_fmt(value)} <span class="fc-unit-text">{escape(unit)}</span>'
 
 
-def results_html(result: dict, years_ahead: int | None) -> str:
+def chart_caption(x_axis: str, x_scale: str, y_scale: str) -> str:
+    """What the reader is looking at, and what a straight line means on it."""
+    rate_scale = "log" if y_scale == "log" else "linear"
+    if x_axis == "date" or x_scale == "linear":
+        time_scale = ""
+    else:
+        time_scale = ", log"
+    view = f"{rate_scale} rate against {X_AXES[x_axis].lower()}{time_scale}"
+    hint = ""
+    if x_axis in ("date", "months") and y_scale == "log" and x_scale == "linear":
+        hint = " An exponential decline is a straight line here."
+    elif x_axis == "cumulative" and y_scale == "linear" and x_scale == "linear":
+        hint = " An exponential decline is a straight line here; it meets the limit at the EUR."
+    elif x_axis == "months" and y_scale == "log" and x_scale == "log":
+        hint = " Linear (transient) flow is a straight line of slope −½ here."
+    return f"{view[0].upper()}{view[1:]}.{hint}"
+
+
+def results_html(result: dict, years_ahead: int | None, *, x_axis: str = "date",
+                 x_scale: str = "linear", y_scale: str = "log") -> str:
     """The result panel: chart, volumes, fit parameters, model comparison, warnings."""
     well = result["well"]
     units = result["units"]
@@ -107,9 +138,9 @@ def results_html(result: dict, years_ahead: int | None) -> str:
     <p class="sp-muted">{meta}</p>
     {note}
   </div>
-  <figure class="fc-figure">{decline_charts(result, years_ahead=years_ahead)}
-    <figcaption class="sp-muted">{"Producing-day" if settings["basis"] == "producing" else "Calendar-day"} rate, log scale. Shaded: the months used in the fit.
-      {range_note}</figcaption></figure>
+  <figure class="fc-figure">{decline_charts(result, years_ahead=years_ahead, x_axis=x_axis, x_scale=x_scale, y_scale=y_scale)}
+    <figcaption class="sp-muted">{"Producing-day" if settings["basis"] == "producing" else "Calendar-day"} rate. {chart_caption(x_axis, x_scale, y_scale)}
+      Shaded: the months used in the fit. {range_note}</figcaption></figure>
   <div class="fc-tiles">{tile_html}</div>
   <div class="fc-split">
     <table class="fc-table"><caption>Fit: {escape(MODEL_LABELS[settings['model']])}</caption>{fit_table}</table>
@@ -138,7 +169,8 @@ def _request_from_query(params) -> ResultsRequest:
 
 def _render(payload: ResultsRequest) -> tuple[str, int]:
     try:
-        return results_html(run_fit(payload), payload.years_ahead), 200
+        return results_html(run_fit(payload), payload.years_ahead, x_axis=payload.x_axis,
+                            x_scale=payload.x_scale, y_scale=payload.y_scale), 200
     except HTTPException as exc:
         return _error_html(str(exc.detail)), exc.status_code
 
@@ -151,11 +183,16 @@ def _options(selected: str, choices) -> str:
 
 
 def _form(payload: ResultsRequest) -> str:
-    wells = load_catalogue()["wells"].values()
+    catalogue = load_catalogue()
+    wells = [catalogue["wells"][i] for i in catalogue["examples"]]
     groups = ""
     for product, label in (("gas", "Gas wells"), ("oil", "Oil wells")):
         choices = [(w.id, f"{w.name} ({w.field})") for w in wells if w.product == product]
         groups += f'<optgroup label="{label}">{_options(payload.well_id or "", choices)}</optgroup>'
+    for group in catalogue["fields"].values():  # field wells not already listed above
+        choices = [(i, catalogue["wells"][i].name) for i in group.well_ids if i not in catalogue["examples"]]
+        groups += (f'<optgroup label="{escape(group.name, quote=True)} (field page)">'
+                   f'{_options(payload.well_id or "", choices)}</optgroup>')
     limit = "" if payload.economic_limit is None else f"{payload.economic_limit:g}"
     return f"""
 <form class="fc-form" id="fc-form" method="get" action="/forecast#results">
@@ -194,11 +231,33 @@ def _form(payload: ResultsRequest) -> str:
       {_options(payload.units, (("metric", "Metric (e3m3, m3)"), ("field", "Field (Mcf, bbl)")))}</select></label>
     <label class="fc-field"><span>Rate basis</span><select name="basis">
       {_options(payload.basis, (("calendar", "Calendar day"), ("producing", "Producing day")))}</select></label>
-    <label class="fc-field"><span>Chart</span><select name="years_ahead">
-      {_options("all" if payload.years_ahead is None else "10", (("10", "10 years ahead"), ("all", "To the economic limit")))}</select></label>
   </fieldset>
+  {chart_fieldset(payload.x_axis, payload.x_scale, payload.y_scale,
+                  years_ahead="all" if payload.years_ahead is None else "10")}
   <button class="sp-button is-primary fc-submit" type="submit">Run the forecast</button>
 </form>"""
+
+
+def chart_fieldset(x_axis: str, x_scale: str, y_scale: str, *, years_ahead: str | None = None,
+                   x_choices=X_AXES) -> str:
+    """The chart view controls: what goes along the bottom, and linear or log scales."""
+    ahead = ("" if years_ahead is None else
+             f'<label class="fc-field"><span>Forecast shown</span><select name="years_ahead">'
+             f'{_options(years_ahead, (("10", "10 years ahead"), ("all", "To the economic limit")))}</select></label>')
+    return f"""
+  <fieldset>
+    <legend>Chart</legend>
+    <label class="fc-field"><span>Along the bottom</span><select name="x_axis">
+      {_options(x_axis, x_choices.items())}</select></label>
+    <div class="fc-pair">
+      <label class="fc-field"><span>Rate axis</span><select name="y_scale">
+        {_options(y_scale, (("log", "Log"), ("linear", "Linear")))}</select></label>
+      <label class="fc-field"><span>Bottom axis</span><select name="x_scale">
+        {_options(x_scale, (("linear", "Linear"), ("log", "Log")))}</select></label>
+    </div>
+    <p class="fc-hint sp-muted">A date axis is always linear; log applies to months and cumulative.</p>
+    {ahead}
+  </fieldset>"""
 
 
 HOW_IT_WORKS = f"""
@@ -260,6 +319,7 @@ def forecast_page(request: Request):
     body = f"""
 <div class="sp-wrap sp-page fc-page">
   <p class="sp-eyebrow">Production forecasting</p>
+  {page_tabs("well")}
   <h1>Decline curves for BC Montney wells</h1>
   <p class="sp-lede">Pick a public well or upload your own history. The fit, the EUR to an
     economic limit and the next 12 and 24 months update as you change the settings, with a

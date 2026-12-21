@@ -1,6 +1,7 @@
 """Monthly histories for the forecast: the bundled example wells (content/forecast/wells.json),
-the field groups for the roll-up (content/forecast/field.json), both built by
-scripts/forecast_extract.py, and visitor uploads (date,rate CSV text).
+the gas fields for the roll-up (every well) and the oil fields for the water-oil ratio (field
+totals only), both in content/forecast/field.json; all built by scripts/forecast_extract.py.
+Also visitor uploads (date,rate CSV text).
 
 Rates are per day. "calendar" divides a month's volume by the days in the month (what the
 well delivered over time, the basis for volumes and EUR); "producing" divides by the days
@@ -62,6 +63,20 @@ class FieldGroup:
     well_ids: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class OilField:
+    """An oil field as one monthly total: the water-oil ratio is a field-level forecast."""
+    id: str
+    name: str
+    area: str
+    formation: str
+    rule: str  # which completions are in it, in words
+    completions: int
+    fit_start: str | None  # default start of the WOR line (None = a year after first oil)
+    note: str
+    months: tuple[tuple[str, float, float, int], ...]  # (YYYY-MM, oil m3, water m3, wells producing)
+
+
 def _well(w: dict) -> Well:
     return Well(w["id"], w["name"], w["uwi"], w["field"], w["formation"], w["product"],
                 w["unit"], w["note"], tuple(tuple(m) for m in w["months"]), tuple(w.get("water", ())))
@@ -70,12 +85,13 @@ def _well(w: dict) -> Well:
 @lru_cache(maxsize=1)
 def load_catalogue() -> dict:
     """{"source", "extracted_through", "wells": every well by id, "examples": the hand-picked
-    example ids in order, "fields": field groups by id}. A well can be both an example and a
-    field member; it is stored once."""
+    example ids in order, "fields": gas fields by id, "oil_fields": oil field totals by id}.
+    A well can be both an example and a field member; it is stored once."""
     payload = json.loads(WELLS_FILE.read_text(encoding="utf-8"))
     wells = {w["id"]: _well(w) for w in payload["wells"]}
     examples = tuple(wells)
     fields: dict[str, FieldGroup] = {}
+    oil_fields: dict[str, OilField] = {}
     extracted = payload["extracted_through"]
     if FIELD_FILE.exists():
         field_payload = json.loads(FIELD_FILE.read_text(encoding="utf-8"))
@@ -84,9 +100,13 @@ def load_catalogue() -> dict:
         for f in field_payload["fields"]:
             fields[f["id"]] = FieldGroup(f["id"], f["name"], f["area"], f["formation"], f["map_sheet"],
                                          f["product"], f["note"], tuple(f["wells"]))
+        for f in field_payload.get("oil_fields", ()):
+            oil_fields[f["id"]] = OilField(f["id"], f["name"], f["area"], f["formation"], f["rule"],
+                                           f["completions"], f["fit_start"], f["note"],
+                                           tuple(tuple(m) for m in f["months"]))
         extracted = max(extracted, field_payload["extracted_through"])
     return {"source": payload["source"], "extracted_through": extracted, "wells": wells,
-            "examples": examples, "fields": fields}
+            "examples": examples, "fields": fields, "oil_fields": oil_fields}
 
 
 def unit_label(unit: str, system: str) -> tuple[str, float]:

@@ -95,6 +95,9 @@ def wells():
         "wells": [w.summary() for w in catalogue["wells"].values()],
         "fields": [{"id": f.id, "name": f.name, "area": f.area, "formation": f.formation,
                     "product": f.product, "wells": list(f.well_ids)} for f in catalogue["fields"].values()],
+        "oil_fields": [{"id": f.id, "name": f.name, "area": f.area, "formation": f.formation,
+                        "completions": f.completions, "first_month": f.months[0][0],
+                        "last_month": f.months[-1][0]} for f in catalogue["oil_fields"].values()],
         "defaults": {
             "economic_limit": DEFAULT_LIMITS,
             "terminal_decline_pct": DEFAULT_TERMINAL_DECLINE_PCT,
@@ -235,7 +238,6 @@ DEFAULT_FIELD = "swan-lake"
 
 class FieldRequest(BaseModel):
     field_id: str = Field(default=DEFAULT_FIELD, max_length=40)
-    wells: list[str] | None = Field(default=None, max_length=200)  # None = every well in the field
     model: str = Field(default="hyperbolic", pattern="^(exponential|hyperbolic|harmonic)$")
     allow_high_b: bool = False
     terminal_decline_pct: float = Field(default=DEFAULT_TERMINAL_DECLINE_PCT, ge=0, lt=100)
@@ -272,14 +274,12 @@ def field_api(payload: FieldRequest, request: Request):
 
 
 def run_field(payload: FieldRequest) -> dict:
-    """Fit every chosen well, roll them up and build the type curve, as a plain dict."""
+    """Fit every well in the field, roll them up and build the type curve, as a plain dict."""
     catalogue = load_catalogue()
     group = catalogue["fields"].get(payload.field_id)
     if group is None:
         raise HTTPException(status_code=404, detail="Unknown field.")
-    chosen = list(group.well_ids) if payload.wells is None else [w for w in group.well_ids if w in set(payload.wells)]
-    if not chosen:
-        raise HTTPException(status_code=400, detail="Choose at least one well.")
+    chosen = list(group.well_ids)
     unit, factor = unit_label("e3m3" if group.product == "gas" else "m3", payload.units)
     limit = payload.economic_limit or DEFAULT_LIMITS[group.product] * factor
     b_max = B_EXTENDED_MAX if payload.allow_high_b else B_DEFAULT_MAX
@@ -328,11 +328,11 @@ def run_field(payload: FieldRequest) -> dict:
     return {
         "field": {"id": group.id, "name": group.name, "area": group.area, "formation": group.formation,
                   "map_sheet": group.map_sheet, "product": group.product, "note": group.note,
-                  "wells_in_field": len(group.well_ids)},
+                  "wells": len(group.well_ids)},
         "units": {"rate": f"{unit}/d", "volume": unit, "system": payload.units},
         "settings": {"model": payload.model, "b_max": b_max, "terminal_decline_pct": payload.terminal_decline_pct,
                      "economic_limit": limit, "basis": payload.basis, "stat": payload.stat,
-                     "normalize": payload.normalize, "wells": chosen},
+                     "normalize": payload.normalize},
         "volumes": {"history": result.history_cumulative, "remaining": result.remaining, "eur": result.eur,
                     "next_12_months": result.next_12_months, "next_24_months": result.next_24_months},
         "eur_percentiles": result.eur_percentiles,
@@ -367,12 +367,11 @@ def _type_curve_line(curve, limit: float, normalized: bool) -> list:
 # --- water-oil ratio (app/forecast/wor.py) ------------------------------------------------------
 
 DEFAULT_WOR_FIELD = "hay-river"
-FIELD_TOTAL = "field"  # the target that sums every well in the group
+DECLINE_YEARS = 10  # the comparison decline curve is fitted to this many recent years
 
 
 class WorRequest(BaseModel):
     field_id: str = Field(default=DEFAULT_WOR_FIELD, max_length=40)
-    target: str = Field(default=FIELD_TOTAL, max_length=40)  # "field" or a well id in the group
     wor_limit: float = Field(default=DEFAULT_WOR_LIMIT, gt=0, le=10_000)
     oil_limit: float | None = Field(default=None, gt=0, le=1e9)  # display unit per day
     liquid_rate: float | None = Field(default=None, gt=0, le=1e9)  # display unit per day; None = last 6 months
@@ -380,21 +379,20 @@ class WorRequest(BaseModel):
     units: str = Field(default="metric", pattern="^(metric|field)$")
 
 
-def _fluid_history(wells, factor: float) -> list[FluidMonth]:
-    """Monthly oil and water, summed over `wells`, in the display unit."""
-    totals: dict[str, list[float]] = {}
-    for well in wells:
-        for (month, oil, _), water in zip(well.months, well.water):
-            row = totals.setdefault(month, [0.0, 0.0])
-            row[0] += oil * factor
-            row[1] += water * factor
-    if not totals:
+def _month(text: str) -> date:
+    return date(int(text[:4]), int(text[5:7]), 1)
+
+
+def _fluid_history(field, factor: float) -> list[FluidMonth]:
+    """The field's monthly oil and water in the display unit, from its first oil; a month with
+    no record produced nothing."""
+    totals = {m: (oil * factor, water * factor) for m, oil, water, _ in field.months}
+    first_oil = next((m for m, oil, _, _ in field.months if oil > 0), None)
+    if first_oil is None:
         return []
-    keys = sorted(totals)
-    first = date(int(keys[0][:4]), int(keys[0][5:7]), 1)
-    last = date(int(keys[-1][:4]), int(keys[-1][5:7]), 1)
+    first, last = _month(first_oil), _month(field.months[-1][0])
     out = []
-    for i in range(months_between(first, last) + 1):  # months with no record produced nothing
+    for i in range(months_between(first, last) + 1):
         month = add_months(first, i)
         oil, water = totals.get(month.strftime("%Y-%m"), (0.0, 0.0))
         out.append(FluidMonth(month, oil, water))
@@ -408,33 +406,22 @@ def wor_api(payload: WorRequest, request: Request):
 
 
 def run_wor(payload: WorRequest) -> dict:
-    """WOR fit and forecast for one well or the field total, with a decline-curve forecast of
-    the same oil history alongside for comparison."""
-    catalogue = load_catalogue()
-    group = catalogue["fields"].get(payload.field_id)
-    if group is None or group.product != "oil":
+    """WOR fit and forecast for an oil field's total, with a decline-curve forecast of the same
+    oil over the same months alongside for comparison."""
+    field = load_catalogue()["oil_fields"].get(payload.field_id)
+    if field is None:
         raise HTTPException(status_code=404, detail="Unknown oil field.")
     unit, factor = unit_label("m3", payload.units)
-    if payload.target == FIELD_TOTAL:
-        wells = [catalogue["wells"][w] for w in group.well_ids]
-        name = f"{group.name}: all {len(wells)} wells"
-        about = {"id": FIELD_TOTAL, "name": name}
-    elif payload.target in group.well_ids:
-        well = catalogue["wells"][payload.target]
-        wells = [well]
-        about = {"id": well.id, "name": well.name, "uwi": well.uwi}
-    else:
-        raise HTTPException(status_code=404, detail="Unknown well.")
-    history = _fluid_history(wells, factor)
+    history = _fluid_history(field, factor)
 
-    # Default oil-rate limit: 0.5 m3/d per well still producing (field total) or for the well.
-    recent = history[-6:]
-    active = sum(1 for w in wells if w.months[-1][0] >= recent[0].month.strftime("%Y-%m")) if recent else 1
+    # Default oil-rate limit: 0.5 m3/d for each well producing at the end of the data.
+    active = max((n for _, _, _, n in field.months[-6:]), default=1)
     oil_limit = payload.oil_limit or DEFAULT_LIMITS["oil"] * factor * max(active, 1)
     fit_start = None
-    if payload.fit_start:
+    chosen_start = payload.fit_start or field.fit_start
+    if chosen_start:
         try:
-            fit_start = date(int(payload.fit_start[:4]), int(payload.fit_start[5:]), 1)
+            fit_start = _month(chosen_start)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="The fit start is not a valid month.") from exc
     try:
@@ -443,11 +430,13 @@ def run_wor(payload: WorRequest) -> dict:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    # The decline-curve view of the same oil, for comparison.
+    # The decline-curve view of the same oil, for comparison: fitted to the last ten years
+    # (or from the WOR line's start, if later), the usual window for a mature field's decline.
     arps = None
     try:
         oil_months = [Month(m.month, m.oil / days_in_month(m.month), m.oil, None) for m in history]
-        decline = forecast(oil_months, economic_limit=oil_limit, compare=False)
+        decline_start = max(result.fit_start, add_months(history[-1].month, -12 * DECLINE_YEARS + 1))
+        decline = forecast(oil_months, economic_limit=oil_limit, compare=False, fit_start=decline_start)
         arps = {"eur": decline.eur, "remaining": decline.remaining, "b": decline.fit.b,
                 "r2": decline.fit.r2, "fit_start": decline.fit_start.strftime("%Y-%m"),
                 "forecast": _series(decline.forecast_months)}
@@ -459,18 +448,20 @@ def run_wor(payload: WorRequest) -> dict:
         if abs(gap) > METHODS_DISAGREE:
             warnings.append(f"The two methods disagree: the WOR line leaves {abs(gap):.0%} "
                             f"{'less' if gap < 0 else 'more'} oil to produce than the decline curve. "
-                            "Rising water says when the well dies; the "
+                            "Rising water says when wells die; the "
                             "decline curve only extends the oil trend. Where they differ, the water "
-                            "trend is usually the better guide for a water-drive well.")
+                            "trend is usually the better guide where water drives the oil, unless "
+                            "the fluid rate is falling.")
 
     fit = result.fit
     return {
-        "field": {"id": group.id, "name": group.name, "area": group.area, "formation": group.formation,
-                  "map_sheet": group.map_sheet, "note": group.note, "wells": len(group.well_ids)},
-        "target": about,
+        "field": {"id": field.id, "name": field.name, "area": field.area, "formation": field.formation,
+                  "rule": field.rule, "completions": field.completions, "note": field.note,
+                  "wells_producing": active, "default_fit_start": field.fit_start},
         "units": {"rate": f"{unit}/d", "volume": unit, "system": payload.units},
         "settings": {"wor_limit": payload.wor_limit, "oil_limit": oil_limit, "fit_start": result.fit_start.strftime("%Y-%m"),
                      "liquid_rate": result.liquid_rate, "liquid_from_history": payload.liquid_rate is None,
+                     "fit_from_you": payload.fit_start is not None,
                      "effective_limit": result.effective_limit},
         "fit": None if fit is None else {"a": fit.a, "b": fit.b, "r2": fit.r2, "points": fit.points},
         "stop_reason": result.stop_reason,

@@ -248,15 +248,9 @@
 .fc-tabs a.is-current { background: var(--bq-blue); border-color: var(--bq-blue); color: #fff; }
 .fc-subhead { margin: 1.5rem 0 0; font-size: 1.1rem; }
 .fc-small { font-size: 0.8rem; }
-.fc-year { display: flex; flex-wrap: wrap; gap: 0 0.75rem; align-items: center; margin-bottom: 0.4rem; }
-.fc-year b { width: 100%; font-size: 0.8rem; color: var(--bq-muted); }
-.fc-year .fc-check { margin-bottom: 0.2rem; font-size: 0.85rem; }
 .fc-actions { display: flex; gap: 0.4rem; margin-bottom: 0.5rem; }
 .fc-actions .sp-button { padding: 0.25rem 0.7rem; font-size: 0.85rem; }
 .fc-scroll { overflow-x: auto; }
-.fc-wells-table { margin-top: 1rem; }
-.fc-wells-table summary { cursor: pointer; color: var(--bq-blue); font-weight: 600; }
-.fc-wells-table td { font-variant-numeric: tabular-nums; }
 .fc-chart .fc-well-line { fill: none; stroke: var(--bq-muted); stroke-width: 1; opacity: 0.22; }
 .fc-chart .fc-band { fill: var(--bq-blue); opacity: 0.16; }
 .fc-chart .fc-total { fill: none; stroke: var(--bq-ink); stroke-width: 1.5; }

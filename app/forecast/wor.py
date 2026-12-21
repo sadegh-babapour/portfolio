@@ -137,7 +137,7 @@ def wor_forecast(history: list[FluidMonth], *, wor_limit: float = DEFAULT_WOR_LI
     measured_liquid = sum(m.oil + m.water for m in recent) / recent_days
     q_liquid = liquid_rate if liquid_rate is not None else measured_liquid
     if not q_liquid > 0:
-        raise ValueError("the well has produced no fluid in the last six months")
+        raise ValueError("nothing was produced in the last six months")
 
     oil_limit_as_wor = q_liquid / oil_limit - 1
     effective = min(wor_limit, oil_limit_as_wor) if oil_limit_as_wor > 0 else 0.0
@@ -233,7 +233,7 @@ def _warnings(history, window, points, fit, q_liquid, measured_liquid, liquid_ov
             notes.append(f"The last year's WOR sits {abs(gap):.0%} {direction} the line, {effect}. "
                          "The trend may have changed: try a later fit start.")
     if reason == "oil limit" and stop not in ("WOR not rising", "already past the limit"):
-        notes.append(f"The oil-rate limit stops the well first, at a WOR of {effective:.1f} "
+        notes.append(f"The oil-rate limit stops production first, at a WOR of {effective:.1f} "
                      f"({effective / (1 + effective):.1%} water cut), before the WOR limit.")
     if stop == "already past the limit":
         notes.append("The fitted WOR is already past the limit: no remaining oil by this method.")

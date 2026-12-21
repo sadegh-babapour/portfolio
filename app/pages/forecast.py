@@ -199,10 +199,6 @@ def _form(payload: ResultsRequest) -> str:
     for product, label in (("gas", "Gas wells"), ("oil", "Oil wells")):
         choices = [(w.id, f"{w.name} ({w.field})") for w in wells if w.product == product]
         groups += f'<optgroup label="{label}">{_options(payload.well_id or "", choices)}</optgroup>'
-    for group in catalogue["fields"].values():  # field wells not already listed above
-        choices = [(i, catalogue["wells"][i].name) for i in group.well_ids if i not in catalogue["examples"]]
-        groups += (f'<optgroup label="{escape(group.name, quote=True)}">'
-                   f'{_options(payload.well_id or "", choices)}</optgroup>')
     limit = "" if payload.economic_limit is None else f"{payload.economic_limit:g}"
     return f"""
 <form class="fc-form" id="fc-form" method="get" action="/forecast#results">

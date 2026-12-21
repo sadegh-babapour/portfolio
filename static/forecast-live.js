@@ -1,22 +1,24 @@
-// /forecast/field: re-run the field forecast whenever a setting changes, without reloading.
+// /forecast/field and /forecast/water: re-run the forecast whenever a setting changes,
+// without reloading the page.
 //
-// The page works without this script: the form submits with GET and the server renders the
-// result (app/pages/forecast_field.py). This script only
-//   1. fetches GET /forecast/field/results with the same settings (the form and the chart
-//      toolbars) and swaps in the HTML,
+// Each page works without this script: its form submits with GET and the server renders the
+// result (app/pages/forecast_field.py, forecast_water.py). This script only
+//   1. fetches the form's data-results address (GET) with the same settings, the form's own
+//      and the chart toolbars', and swaps in the HTML,
 //   2. keeps the address bar in step, so a link reproduces the same view,
-//   3. adds the "All" / "None" buttons and the count for the well checkboxes.
+//   3. on the field page, adds the "All" / "None" buttons and the count for the well boxes.
 // The server escapes everything in the returned HTML, so it can go straight into the page.
 (function () {
   "use strict";
 
-  const form = document.getElementById("fc-field-form");
+  const form = document.querySelector("form.fc-form[data-results]");
   const panel = document.getElementById("results");
   if (!form || !panel) return;
+  const resultsUrl = form.dataset.results; // e.g. /forecast/field/results
+  const pageUrl = form.getAttribute("action").split("#")[0]; // e.g. /forecast/field
 
   const boxes = [...form.querySelectorAll('input[name="well"]')];
   const count = document.getElementById("fc-well-count");
-  const limitInput = document.getElementById("fc-limit");
   let requestNumber = 0; // only the newest answer is shown
   let timer = null;
 
@@ -37,14 +39,14 @@
   async function update() {
     const mine = ++requestNumber;
     const ticked = boxes.filter((box) => box.checked).length;
-    count.textContent = ticked + " of " + boxes.length;
+    if (count) count.textContent = ticked + " of " + boxes.length;
     let html;
-    if (ticked === 0) {
+    if (boxes.length > 0 && ticked === 0) {
       html = '<div class="fc-results"><p class="fc-error" role="alert">Tick at least one well.</p></div>';
     } else {
       panel.classList.add("is-loading");
       try {
-        const response = await fetch("/forecast/field/results?" + query());
+        const response = await fetch(resultsUrl + "?" + query());
         html = await response.text();
       } catch (error) {
         html = '<div class="fc-results"><p class="fc-error" role="alert">' +
@@ -54,7 +56,7 @@
     if (mine !== requestNumber) return; // a newer request has started
     panel.innerHTML = html;
     panel.classList.remove("is-loading");
-    if (ticked > 0) history.replaceState(null, "", "/forecast/field?" + query());
+    if (boxes.length === 0 || ticked > 0) history.replaceState(null, "", pageUrl + "?" + query());
   }
 
   function schedule() {
@@ -68,7 +70,9 @@
   });
   form.addEventListener("change", (event) => {
     // A limit typed in one unit means nothing in another: fall back to the default.
-    if (event.target.name === "units") limitInput.value = "";
+    if (event.target.name === "units") {
+      form.querySelectorAll('input[type="number"][data-unit-bound]').forEach((input) => { input.value = ""; });
+    }
     schedule();
   });
   // Each chart's toolbar sits in the result panel but belongs to this form (form="...");

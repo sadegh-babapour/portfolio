@@ -210,3 +210,93 @@ def type_curve_plot(result: dict, *, years_ahead: int | None = 10, x_axis: str =
             + (f", Arps b = {fit['b']:.2f}" if fit else "") + ".")
     return Plot(x=x, y=Axis("number", log=y_scale == "log", label=unit, lo=floor), series=series,
                 marks=marks, aria=aria)
+
+
+# --- water-oil ratio page (app/pages/forecast_water.py) -----------------------------------------
+
+def wor_plot(result: dict, *, x_axis: str = "cumulative", y_axis: str = "wor") -> Plot:
+    """The diagnostic: log WOR against cumulative oil, where a water drive is a straight line.
+    y_axis "cut" shows water cut (%) on a linear axis instead, the way field staff talk about it."""
+    history = result["series"]["history"]
+    forecast = result["series"]["forecast"]
+    fit = result["fit"]
+    volume = result["units"]["volume"]
+    fit_start = month_index(result["settings"]["fit_start"])
+    limit = result["settings"]["effective_limit"]
+    cut = y_axis == "cut"
+
+    def y_of(wor: float) -> float:
+        return 100 * wor / (1 + wor) if cut else wor
+
+    def x_of(row) -> float:
+        return row[3] if x_axis == "cumulative" else month_index(row[0]) + 0.5
+
+    shown = [r for r in history if r[4] is not None]
+    inside = [r for r in shown if month_index(r[0]) >= fit_start]
+    outside = [r for r in shown if month_index(r[0]) < fit_start]
+    series = [
+        Series("points", "fc-point is-outside", [(x_of(r), y_of(r[4])) for r in outside],
+               titles=[f"{r[0]}: WOR {r[4]:.2f}" for r in outside]),
+        Series("points", "fc-point", [(x_of(r), y_of(r[4])) for r in inside], label="history",
+               titles=[f"{r[0]}: WOR {r[4]:.2f} ({100 * r[4] / (1 + r[4]):.1f} % water)" for r in inside]),
+    ]
+    if fit and fit["b"] > 0:
+        line = [(x_of(r), y_of(10 ** (fit["a"] + fit["b"] * r[3]))) for r in history if month_index(r[0]) >= fit_start]
+        series.append(Series("line", "fc-fit", line, label="WOR line"))
+        if forecast:
+            series.append(Series("line", "fc-forecast", [line[-1]] + [(x_of(r), y_of(r[4])) for r in forecast],
+                                 label="forecast"))
+    marks = []
+    if limit > 0:
+        label = f"limit: {100 * limit / (1 + limit):.1f} % water" if cut else f"limit: WOR {limit:g}"
+        marks.append(Mark("fc-limit", y=y_of(limit), label=label))
+    if x_axis == "cumulative":
+        x = Axis("number", label=f"cumulative oil, {volume}")
+        shade = (next((r[3] for r in history if month_index(r[0]) >= fit_start), 0.0), history[-1][3])
+    else:
+        end = month_index(forecast[-1][0]) + 1 if forecast else month_index(history[-1][0]) + 1
+        x = Axis("month", lo=month_index(history[0][0]), hi=end)
+        shade = (fit_start, month_index(history[-1][0]) + 1)
+    y = Axis("number", label="water cut, %", lo=0, hi=100) if cut else Axis("number", log=True, label="WOR")
+    return Plot(x=x, y=y, series=series, marks=marks, shade=shade,
+                aria=f"{result['target']['name']}: water-oil ratio against "
+                     f"{'cumulative oil' if x_axis == 'cumulative' else 'date'}.")
+
+
+def wor_rate_plot(result: dict, *, x_axis: str = "date", y_scale: str = "log") -> Plot:
+    """Oil rate: history, the WOR-based forecast at constant fluid rate, and the decline curve
+    of the same oil for comparison."""
+    history = result["series"]["history"]
+    forecast = result["series"]["forecast"]
+    arps = result.get("arps")
+    unit = result["units"]["rate"]
+    volume = result["units"]["volume"]
+
+    # Both forecasts run to their limits; the chart stops 30 years past the data.
+    cap = month_index(history[-1][0]) + 12 * 30
+    forecast = [r for r in forecast if month_index(r[0]) <= cap]
+    arps_rows = [r for r in (arps["forecast"] if arps else []) if month_index(r[0]) <= cap]
+
+    def x_of(month: str, cum: float) -> float:
+        return cum if x_axis == "cumulative" else month_index(month) + 0.5
+
+    series = [Series("points", "fc-point", [(x_of(r[0], r[3]), r[1]) for r in history], label="oil",
+                     titles=[f"{r[0]}: {fmt_number(r[1])} {unit}" for r in history])]
+    if forecast:
+        last = history[-1]
+        series.append(Series("line", "fc-forecast", [(x_of(last[0], last[3]), last[1])] +
+                             [(x_of(r[0], r[3]), r[1]) for r in forecast], label="from WOR"))
+    if arps_rows:
+        series.append(Series("line", "fc-arps", [(x_of(r[0], r[2]), r[1]) for r in arps_rows],
+                             label="decline curve"))
+    marks = [Mark("fc-limit", y=result["settings"]["oil_limit"],
+                  label=f"oil limit {fmt_number(result['settings']['oil_limit'])}")]
+    if x_axis == "cumulative":
+        x = Axis("number", label=f"cumulative oil, {volume}")
+    else:
+        ends = [month_index(history[-1][0]) + 1]
+        ends += [month_index(rows[-1][0]) + 1 for rows in (forecast, arps_rows) if rows]
+        x = Axis("month", lo=month_index(history[0][0]), hi=max(ends))
+        marks.append(Mark("fc-switch", x=ends[0], label="forecast →"))
+    return Plot(x=x, y=Axis("number", log=y_scale == "log", label=unit), series=series, marks=marks,
+                aria=f"{result['target']['name']}: oil rate with WOR and decline-curve forecasts.")

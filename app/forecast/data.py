@@ -42,6 +42,7 @@ class Well:
     unit: str
     note: str
     months: tuple[tuple[str, float, float], ...]  # (YYYY-MM, volume, producing days)
+    water: tuple[float, ...] = ()  # m3 of water in each of those months (empty if not bundled)
 
     def summary(self) -> dict:
         return {"id": self.id, "name": self.name, "uwi": self.uwi, "field": self.field,
@@ -63,7 +64,7 @@ class FieldGroup:
 
 def _well(w: dict) -> Well:
     return Well(w["id"], w["name"], w["uwi"], w["field"], w["formation"], w["product"],
-                w["unit"], w["note"], tuple(tuple(m) for m in w["months"]))
+                w["unit"], w["note"], tuple(tuple(m) for m in w["months"]), tuple(w.get("water", ())))
 
 
 @lru_cache(maxsize=1)

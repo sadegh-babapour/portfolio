@@ -9,7 +9,8 @@ Downloads (about 400 MB in all; kept in --cache so a rerun is quick):
   well_index.csv    well names
 and writes two files:
   content/forecast/wells.json   the hand-picked example wells (WELLS below)
-  content/forecast/field.json   a field group for the roll-up and type curve (FIELD below)
+  content/forecast/field.json   field groups for the roll-up, type curve and water-oil ratio
+                                (FIELDS below)
 from https://www.bc-er.ca/data-reports/data-centre/ . Licence: BC Energy Regulator Open Data
 Licence (https://bc-er.ca/files/gis/BCER-Open-Data-Licence.pdf), which allows reuse with the
 credit line written into the output.
@@ -17,10 +18,10 @@ credit line written into the output.
 The wells were picked from completions whose first production was in 2012-2019 and that still
 produced in 2026: a spread of clean Montney gas and oil declines, two that want b above 1,
 and one whose recent production broke away from its decline. Only the primary product's
-monthly volume and producing days are kept.
+monthly volume and producing days are kept, with the monthly water volume.
 
 The field group is chosen by rule, not by hand, so it carries no survivor bias from picking
-good wells: every completion whose name, map sheet and formation match FIELD, with true first
+good wells: every completion whose name, map sheet and formation match a FIELDS entry, with true first
 production (first month's cumulative equals its volume) in the years given. Wells that stopped
 early stay in.
 """
@@ -58,21 +59,39 @@ WELLS = (
     ("29395", "00", "gas", "A messy one: production stepped up again late in life. Watch the "
                            "warnings, then move the fit start past the change."),
 )
-# The field group: one operator's Montney gas development at Swan Lake (Heritage area),
-# pads brought on from 2012 to 2019.
-FIELD = {
-    "id": "swan-lake",
-    "name": "Swan Lake Montney gas pads",
-    "name_prefix": "MURPHY HZ SWAN",
-    "map_sheet": "093-P-09",
-    "formation_code": "5000",  # Montney
-    "first_years": (2012, 2022),
-    "product": "gas",
-    "note": ("Every horizontal Montney gas well on this operator's Swan Lake pads (map sheet "
-             "093-P-09) that started producing from 2012 on: a real development programme, "
-             "drilled pad by pad."),
-}
+# The field groups, each one operator's development of one formation, chosen by rule.
+FIELDS = (
+    {
+        "id": "swan-lake",
+        "name": "Swan Lake Montney gas pads",
+        "name_prefix": "MURPHY HZ SWAN",
+        "map_sheet": "093-P-09",
+        "formation_code": "5000",  # Montney
+        "first_years": (2012, 2022),
+        "product": "gas",
+        "member_note": "One of the Swan Lake field wells.",
+        "note": ("Every horizontal Montney gas well on this operator's Swan Lake pads (map sheet "
+                 "093-P-09) that started producing from 2012 on: a real development programme, "
+                 "drilled pad by pad."),
+    },
+    {
+        "id": "hay-river",
+        "name": "Hay River Bluesky heavy oil",
+        "name_prefix": "HARVEST HZ HAY",
+        "map_sheet": "094-I-09",
+        "formation_code": "2600",  # Bluesky
+        "first_years": (2012, 2022),
+        "product": "oil",
+        "member_note": "One of the Hay River Bluesky wells.",
+        "note": ("Every horizontal Bluesky heavy-oil well on this operator's Hay River pads (map "
+                 "sheet 094-I-09) that started producing from 2012 on, including those that "
+                 "have since stopped. Water cut climbs steadily with cumulative oil: the "
+                 "textbook case for a water-oil ratio forecast."),
+    },
+)
 PRODUCT_COLUMNS = {"gas": "Gas_prod_vol (e3m3)", "oil": "Oil_prod_vol (m3)"}
+CUM_COLUMNS = {"gas": "Gas_prod_cum (e3m3)", "oil": "Oil_prod_cum (m3)"}
+WATER_COLUMN = "Water_prod_vol (m3)"
 UNITS = {"gas": "e3m3", "oil": "m3"}
 
 SOURCE = {
@@ -117,24 +136,31 @@ def main() -> None:
     fetch(args.cache)
 
     names = well_names(args.cache)
-    field_wa = {wa for wa, name in names.items()
-                if name.startswith(FIELD["name_prefix"]) and FIELD["map_sheet"] in name}
+    # (map sheet, name prefix) -> the field it belongs to, by WA number.
+    field_of = {}
+    for spec in FIELDS:
+        for wa, name in names.items():
+            if name.startswith(spec["name_prefix"]) and spec["map_sheet"] in name:
+                field_of[wa] = spec
     wanted = {(wa, event): (product, note) for wa, event, product, note in WELLS}
     history: dict[tuple[str, str], list] = {}
+    water: dict[tuple[str, str], dict[str, float]] = {}
     first_row: dict[tuple[str, str], dict] = {}
     for member in PRODUCTION_FILES:
         for row in zip_csv(args.cache / "prod_csv.zip", member):
             key = (row["Wa_num"], row["Compltn_event_seq"])
+            spec = field_of.get(key[0])
             if key in wanted:
                 product = wanted[key][0]
-            elif key[0] in field_wa and row["Formtn_code"] == FIELD["formation_code"]:
-                product = FIELD["product"]
+            elif spec and row["Formtn_code"] == spec["formation_code"]:
+                product = spec["product"]
             else:
                 continue
             period = row["Prod_period"]
+            month = f"{period[:4]}-{period[4:]}"
             history.setdefault(key, []).append(
-                [f"{period[:4]}-{period[4:]}", float(row[PRODUCT_COLUMNS[product]] or 0),
-                 float(row["Prod_days"] or 0)])
+                [month, float(row[PRODUCT_COLUMNS[product]] or 0), float(row["Prod_days"] or 0)])
+            water.setdefault(key, {})[month] = float(row[WATER_COLUMN] or 0)
             first_row.setdefault(key, row)
 
     codes = zip_csv(args.cache / "drill_csv.zip", "codes.csv")
@@ -157,30 +183,41 @@ def main() -> None:
             "unit": UNITS[product],
             "note": note,
             "months": rows,  # [YYYY-MM, volume in the month, producing days]
+            "water": [water[key][r[0]] for r in rows],  # m3 of water in each of those months
         }
 
     wells = [record(wa, event, product, note) for wa, event, product, note in WELLS]
     write(OUTPUT, {"source": SOURCE, "extracted_through": max(w["months"][-1][0] for w in wells),
                    "wells": wells})
 
-    # The field group: true first production inside the years, primary product gas.
-    lo, hi = FIELD["first_years"]
-    members = []
-    for (wa, event), row in sorted(first_row.items()):
-        if wa not in field_wa or (wa, event) in wanted and wanted[(wa, event)][0] != FIELD["product"]:
-            continue
-        first_volume = float(row[PRODUCT_COLUMNS[FIELD["product"]]] or 0)
-        first_cum = float(row["Gas_prod_cum (e3m3)"] or 0)
-        if not lo <= int(row["Prod_period"][:4]) <= hi or abs(first_cum - first_volume) > 1:
-            continue  # started before the window, or the file does not hold its first month
-        members.append(record(wa, event, FIELD["product"], "One of the Swan Lake field wells."))
-    members.sort(key=lambda w: (w["months"][0][0], w["id"]))
-    field = {k: FIELD[k] for k in ("id", "name", "map_sheet", "product", "note")}
-    field["formation"] = members[0]["formation"] if members else ""
-    field["area"] = members[0]["field"] if members else ""
-    field["wells"] = [w["id"] for w in members]
-    write(FIELD_OUTPUT, {"source": SOURCE, "extracted_through": max(w["months"][-1][0] for w in members),
-                         "fields": [field], "wells": members})
+    # The field groups: true first production inside the years (the first month's cumulative
+    # equals its volume, so the file holds the well's whole life).
+    fields, members = [], {}
+    for spec in FIELDS:
+        lo, hi = spec["first_years"]
+        product = spec["product"]
+        chosen = []
+        for (wa, event), row in sorted(first_row.items()):
+            if field_of.get(wa) is not spec or row["Formtn_code"] != spec["formation_code"]:
+                continue
+            if (wa, event) in wanted and wanted[(wa, event)][0] != product:
+                continue
+            first_volume = float(row[PRODUCT_COLUMNS[product]] or 0)
+            first_cum = float(row[CUM_COLUMNS[product]] or 0)
+            if not lo <= int(row["Prod_period"][:4]) <= hi or abs(first_cum - first_volume) > 1:
+                continue  # started before the window, or the file does not hold its first month
+            chosen.append(record(wa, event, product, spec["member_note"]))
+        chosen.sort(key=lambda w: (w["months"][0][0], w["id"]))
+        field = {k: spec[k] for k in ("id", "name", "map_sheet", "product", "note")}
+        field["formation"] = chosen[0]["formation"] if chosen else ""
+        field["area"] = chosen[0]["field"] if chosen else ""
+        field["wells"] = [w["id"] for w in chosen]
+        fields.append(field)
+        for w in chosen:
+            members[w["id"]] = w
+    write(FIELD_OUTPUT, {"source": SOURCE,
+                         "extracted_through": max(w["months"][-1][0] for w in members.values()),
+                         "fields": fields, "wells": list(members.values())})
 
 
 def well_names(cache: Path) -> dict[str, str]:

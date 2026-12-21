@@ -289,3 +289,4 @@ html[data-theme="dark"] .fc-v7 { --fc-v: #9887ef; } html[data-theme="dark"] .fc-
 /* In the narrow settings column the pills share the width evenly, on one line. */
 .fc-form .fc-seg-options { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; width: 100%; }
 .fc-form .fc-seg span { padding: 0.32rem 0.25rem; font-size: 0.8rem; text-align: center; }
+.fc-chart .fc-arps { fill: none; stroke: var(--bq-muted); stroke-width: 2; stroke-dasharray: 2 4; }

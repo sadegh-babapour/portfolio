@@ -2,7 +2,7 @@
 into a field forecast (the layer cake by vintage year) and build a type curve.
 
 Static HTML like /forecast (app/pages/forecast.py): the GET form works without JavaScript and
-static/forecast-field.js only swaps the result in place. The numbers come from
+static/forecast-live.js only swaps the result in place. The numbers come from
 app/forecast/api.py run_field.
 """
 from __future__ import annotations
@@ -226,7 +226,7 @@ def _form(payload: FieldPageRequest) -> str:
         boxes += f'<div class="fc-year"><b>{year}</b>{items}</div>'
     limit = "" if payload.economic_limit is None else f"{payload.economic_limit:g}"
     return f"""
-<form class="fc-form" id="{FORM_ID}" method="get" action="/forecast/field#results">
+<form class="fc-form" id="{FORM_ID}" method="get" action="/forecast/field#results" data-results="/forecast/field/results">
   <input type="hidden" name="field_id" value="{escape(group.id, quote=True)}">
   <fieldset>
     <legend>Wells</legend>
@@ -246,7 +246,7 @@ def _form(payload: FieldPageRequest) -> str:
     <label class="fc-field"><span>Terminal decline, %/yr (0 = off)</span>
       <input type="number" name="terminal_decline_pct" min="0" max="99" step="0.5" value="{payload.terminal_decline_pct:g}"></label>
     <label class="fc-field"><span>Economic limit per well (blank = default)</span>
-      <input type="number" name="economic_limit" id="fc-limit" min="0" step="any" value="{limit}"></label>
+      <input type="number" name="economic_limit" id="fc-limit" min="0" step="any" value="{limit}" data-unit-bound></label>
     {segmented("units", "Units", (("metric", "Metric (e3m3)"), ("field", "Field (Mcf)")), payload.units)}
     {segmented("basis", "Rate per", BASIS_CHOICES, payload.basis)}
   </fieldset>
@@ -303,7 +303,7 @@ def field_page(request: Request):
         payload = FieldPageRequest()
         panel, _ = _render(payload)
         panel = _error_html("Some settings were not valid, so the defaults are shown.") + panel
-    script = versioned_static(STATIC_DIR / "forecast-field.js")
+    script = versioned_static(STATIC_DIR / "forecast-live.js")
     body = f"""
 <div class="sp-wrap sp-page fc-page">
   <p class="sp-eyebrow">Production forecasting</p>
@@ -325,7 +325,7 @@ def field_page(request: Request):
 
 @fastapi_app.get("/forecast/field/results", include_in_schema=False)
 def field_results(request: Request):
-    """The result panel alone, for static/forecast-field.js."""
+    """The result panel alone, for static/forecast-live.js."""
     check_rate(request)
     try:
         payload = _request_from_query(request.query_params)

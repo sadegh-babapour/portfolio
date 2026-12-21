@@ -253,7 +253,7 @@ class FieldPageTests(unittest.TestCase):
             self.assertIn(phrase, self.text)
         self.assertEqual(self.html.count('<svg class="fc-chart is-wide"'), 2)
         self.assertIn('method="get" action="/forecast/field#results"', self.html)
-        self.assertRegex(self.html, r'<script src="/static/forecast-field\.js\?v=[0-9a-f]{12}" defer>')
+        self.assertRegex(self.html, r'<script src="/static/forecast-live\.js\?v=[0-9a-f]{12}" defer>')
         self.assertIn("Contains information licenced under the BC Energy Regulator Open Data Licence", self.text)
 
     def test_each_chart_has_its_own_view_controls(self):

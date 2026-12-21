@@ -1,0 +1,168 @@
+"""ESP sizing maths (app/engineering/esp.py) and the /engineering pages (app/pages/engineering.py)."""
+
+import json
+import math
+import re
+import unittest
+from html import unescape
+
+from starlette.requests import Request
+
+from app.engineering import esp
+from app.engineering.esp import Well, size
+from app.forecast import api
+from app.pages import engineering as page
+
+
+def request(path="/engineering/esp", query=b""):
+    return Request({"type": "http", "method": "GET", "path": path, "query_string": query, "headers": [],
+                    "client": ("203.0.113.9", 1), "server": ("test", 80), "scheme": "http", "root_path": ""})
+
+
+class FluidAndHeadTests(unittest.TestCase):
+    def test_oil_gravity_from_api(self):
+        self.assertAlmostEqual(esp.oil_sg(10), 1.0, places=3)  # 10 °API is water's density
+        self.assertAlmostEqual(esp.oil_sg(35), 0.850, places=3)
+
+    def test_mixture_gradient(self):
+        s = size(Well(water_cut=100))
+        self.assertAlmostEqual(s.sg, esp.BRINE_SG)
+        self.assertAlmostEqual(s.gradient, 0.433 * esp.BRINE_SG)
+
+    def test_tdh_is_its_parts(self):
+        s = size(Well())
+        self.assertAlmostEqual(s.tdh, s.net_lift + s.friction + s.wellhead_head)
+        self.assertEqual(s.net_lift, Well().fluid_level)
+        self.assertAlmostEqual(s.wellhead_head, 150 / s.gradient)
+
+    def test_hazen_williams_friction(self):
+        # 1,000 bbl/d = 29.17 gpm in 2.441 in ID: about 10 ft per 1,000 ft by the usual chart.
+        per_1000 = esp.friction_ft(1000, 2.441, 1000)
+        self.assertAlmostEqual(per_1000, 10.0, delta=1.5)
+        self.assertGreater(esp.friction_ft(1000, 1.995, 1000), per_1000)  # smaller tubing, more friction
+        self.assertAlmostEqual(esp.friction_ft(2000, 2.441, 1000) / per_1000, 2 ** 1.85, places=6)
+
+
+class PumpTests(unittest.TestCase):
+    def test_stages_cover_the_head(self):
+        s = size(Well())
+        self.assertEqual(s.stages, math.ceil(s.tdh / s.head_per_stage))
+        self.assertGreaterEqual(s.stages * s.head_per_stage, s.tdh)
+
+    def test_pump_series_by_rate(self):
+        self.assertIn("small", esp.choose_pump(600).name)
+        self.assertIn("medium", esp.choose_pump(1500).name)
+        self.assertIn("large", esp.choose_pump(3500).name)
+
+    def test_horsepower_and_motor(self):
+        s = size(Well())
+        self.assertAlmostEqual(s.hydraulic_hp, 1200 * s.tdh * s.sg * 7.36e-6)
+        self.assertAlmostEqual(s.brake_hp, s.hydraulic_hp / s.efficiency)
+        self.assertIn(s.motor_hp, esp.MOTOR_SIZES_HP)
+        self.assertGreaterEqual(s.motor_hp, s.brake_hp * esp.MOTOR_MARGIN)
+        smaller = [m for m in esp.MOTOR_SIZES_HP if m < s.motor_hp]
+        self.assertTrue(all(m < s.brake_hp * esp.MOTOR_MARGIN for m in smaller))  # the next size up, not more
+
+    def test_the_curve_and_efficiency_peak_at_the_best_point(self):
+        pump = esp.PUMPS[1]
+        self.assertEqual(pump.head(0), pump.shutoff_head)
+        self.assertEqual(pump.head(pump.max_rate), 0)
+        self.assertAlmostEqual(pump.efficiency(pump.bep), pump.best_efficiency)
+        self.assertLess(pump.efficiency(pump.bep * 0.6), pump.best_efficiency)
+
+
+class RotationTests(unittest.TestCase):
+    def test_the_right_way_reads_higher(self):
+        s = size(Well())
+        self.assertGreater(s.forward.shut_in_psi, s.reverse.shut_in_psi)
+        self.assertGreater(s.forward.flow, s.reverse.flow)
+        self.assertLess(abs(s.forward.amps - s.reverse.amps) / s.forward.amps, 0.15)  # amps settle nothing
+
+    def test_shut_in_pressure_from_the_static_level(self):
+        w = Well()
+        s = size(w)
+        expected = (s.stages * s.pump.shutoff_head - w.static_level) * s.gradient
+        self.assertAlmostEqual(s.forward.shut_in_psi, expected)
+
+    def test_a_reversed_pump_may_not_reach_surface(self):
+        s = size(Well(static_level=4500))
+        self.assertEqual(s.reverse.shut_in_psi, 0)
+        self.assertEqual(s.reverse.flow, 0)
+        self.assertGreater(s.forward.shut_in_psi, 0)
+
+
+class WarningTests(unittest.TestCase):
+    def test_impossible_wells_are_refused(self):
+        with self.assertRaisesRegex(ValueError, "above the pump"):
+            size(Well(fluid_level=7000))
+        with self.assertRaisesRegex(ValueError, "static level"):
+            size(Well(static_level=5000))
+
+    def test_warnings(self):
+        cases = ((Well(pump_depth=7500, perf_depth=7000), "below the perforations"),
+                 (Well(fluid_level=6400), "intake pressure"),
+                 (Well(rate=4800), "outside every generic pump"))
+        for well, text in cases:
+            with self.subTest(text=text):
+                self.assertTrue(any(text in w for w in size(well).warnings), size(well).warnings)
+        self.assertEqual(size(Well()).warnings, [])
+
+
+class PageTests(unittest.TestCase):
+    def setUp(self):
+        api.limiter.hits.clear()
+
+    def test_esp_page_works_without_javascript(self):
+        response = page.esp_page(request())
+        html = response.body.decode()
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('method="get" action="/engineering/esp#results"', html)
+        self.assertIn("Total dynamic head", html)
+        self.assertEqual(html.count("<tr><th>Turning the right way</th>"), 1)
+        self.assertIn("<svg class=\"esp-well\"", html)
+        self.assertIn("/static/esp.js", html)
+        self.assertRegex(html, r'class="esp-steps"[^>]*hidden')  # the JS-only parts start hidden
+
+    def test_query_settings_are_used(self):
+        html = page.esp_page(request(query=b"rate=3000&tubing=3.5&water_cut=")).body.decode()
+        self.assertIn("Generic large", html)
+        self.assertIn('<option value="3.5" selected>', html)
+
+    def test_bad_settings_show_a_message_not_an_error(self):
+        for query, text in ((b"rate=abc", "out of range"), (b"pump_depth=99999", "out of range"),
+                            (b"fluid_level=7000", "above the pump")):
+            with self.subTest(query=query):
+                response = page.esp_page(request(query=query))
+                self.assertEqual(response.status_code, 200)
+                self.assertIn(text, response.body.decode())
+
+    def test_results_endpoint(self):
+        response = page.esp_results(page.EspRequest(rate=900), request())
+        html = response.body.decode()
+        self.assertEqual(response.status_code, 200)
+        data = json.loads(unescape(re.search(r'data-esp="([^"]+)"', html)[1]))
+        self.assertEqual(set(data), {"forward", "reverse", "rate", "water_cut"})
+        self.assertGreater(data["forward"]["shut_in"], data["reverse"]["shut_in"])
+        bad = page.esp_results(page.EspRequest(fluid_level=7000), request())
+        self.assertEqual(bad.status_code, 400)
+
+    def test_hub_links_every_tool(self):
+        html = page.engineering_hub(request("/engineering")).body.decode()
+        for href in ("/forecast", "/forecast/field", "/forecast/water", "/engineering/esp"):
+            self.assertIn(f'href="{href}"', html)
+
+
+class NavigationTests(unittest.TestCase):
+    def test_engineering_is_current_on_its_pages_and_the_forecast_pages(self):
+        from app.components.navbar import header_html
+        for path in ("/engineering", "/engineering/esp", "/forecast", "/forecast/water"):
+            with self.subTest(path=path):
+                html = header_html(request(path))
+                self.assertIn('<a href="/engineering" aria-current="page">Engineering</a>', html)
+        html = header_html(request("/forecastle"))
+        self.assertNotIn('aria-current="page">Engineering', html)
+        self.assertIn('href="/projects" aria-current="page"', header_html(request("/projects")))
+
+
+if __name__ == "__main__":
+    unittest.main()

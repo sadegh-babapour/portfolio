@@ -416,7 +416,7 @@ def forecast_page(request: Request):
     chart_script = versioned_static(STATIC_DIR / "forecast-chart.js")
     body = f"""
 <div class="sp-wrap sp-page fc-page">
-  <p class="sp-eyebrow">Production forecasting</p>
+  <p class="sp-eyebrow"><a href="/engineering">Engineering</a> · Production forecasting</p>
   {page_tabs("well")}
   <h1>Decline curves for BC Montney wells</h1>
   <p class="sp-lede">Pick a public well or upload your own history. The fit, the EUR to an

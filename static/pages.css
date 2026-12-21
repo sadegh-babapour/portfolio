@@ -351,3 +351,72 @@ html[data-theme="dark"] .fc-v7 { --fc-v: #9887ef; } html[data-theme="dark"] .fc-
 .fc-live-button { display: none; }
 .fc-page.is-live .fc-live-button { display: inline-flex; min-height: 36px; padding: 0.3rem 0.8rem; background: var(--bq-panel); font-size: 0.85rem; cursor: pointer; }
 .fc-recover { margin: 0.6rem 0 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+/* /engineering/esp (app/pages/engineering.py, static/esp.js). The picture's state is on .esp-page[data-state]. */
+.sp-eyebrow a { color: inherit; text-decoration: none; }
+.sp-eyebrow a:hover { text-decoration: underline; }
+.esp-hub .sp-card-link + .sp-card-link { margin-top: 0; padding-top: 0.2rem; }
+.esp-steps { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 1.25rem 0 0; padding: 0; list-style: none; }
+.esp-steps button { min-height: 36px; padding: 0.3rem 0.8rem; border: 1px solid var(--bq-line); border-radius: 999px; background: var(--bq-panel); color: var(--bq-ink); font: inherit; font-size: 0.88rem; cursor: pointer; }
+.esp-steps button b { margin-right: 0.25rem; color: var(--bq-blue); }
+.esp-steps button[aria-current] { border-color: var(--bq-blue); background: var(--bq-chip); font-weight: 700; }
+.esp-controls { margin-bottom: 1rem; }
+.esp-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.6rem; }
+.esp-buttons .sp-button { min-height: 38px; padding: 0.35rem 0.85rem; font-size: 0.9rem; cursor: pointer; }
+.esp-buttons .sp-button:disabled { opacity: 0.45; cursor: not-allowed; }
+.esp-buttons .esp-quiet { background: var(--bq-panel); color: var(--bq-ink); }
+.esp-status { min-height: 1.4em; margin: 0.4rem 0 0; font-size: 0.92rem; }
+.esp-stage { display: grid; gap: 1.25rem; align-items: start; }
+@media (min-width: 760px) { .esp-stage { grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); } }
+.esp-figure { margin: 0; }
+.esp-figure figcaption { font-size: 0.8rem; }
+.esp-tiles { margin-top: 0; }
+@media (min-width: 700px) { .esp-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.esp-check { margin-top: 1rem; }
+.esp-check h3 { margin: 0 0 0.35rem; font-size: 1.05rem; }
+.esp-check > p { font-size: 0.9rem; }
+.esp-verdict { margin: 0.6rem 0 0; font-weight: 600; }
+.esp-verdict:empty { display: none; }
+.esp-page.has-js .esp-nojs-runs { display: none; }
+.esp-cards { display: grid; gap: 1rem; margin-top: 1.25rem; }
+@media (min-width: 820px) { .esp-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.esp-card { padding: 1rem; border: 1px solid var(--bq-line); border-radius: 10px; }
+.esp-card h3 { margin: 0; font-size: 1.05rem; }
+.esp-formula { margin: 0.35rem 0 0.6rem; color: var(--bq-muted); font-size: 0.85rem; }
+
+.esp-well { display: block; width: 100%; max-width: 280px; height: auto; margin: 0 auto; font: 11px system-ui, sans-serif; }
+.esp-well text { fill: var(--bq-muted); }
+.esp-ground { fill: var(--bq-chip); }
+.esp-hole { fill: var(--bq-page); }
+.esp-fluid { fill: var(--esp-fluid); }
+rect.esp-level-static { opacity: 0.3; }
+rect.esp-level-producing { opacity: 0.75; }
+.esp-casing { stroke: var(--bq-muted); stroke-width: 3; }
+.esp-perfs line { stroke: var(--bq-ink); stroke-width: 2; }
+.esp-surface { fill: var(--bq-muted); }
+.esp-tubing { fill: var(--bq-panel); stroke: var(--bq-muted); stroke-width: 1.5; }
+.esp-pump, .esp-seal, .esp-motor { fill: var(--bq-blue); stroke: var(--bq-ink); stroke-width: 1; }
+.esp-seal { fill: var(--bq-muted); }
+.esp-intake { fill: var(--bq-ink); }
+.esp-stages line, .esp-spin line { stroke: var(--bq-panel); stroke-width: 1.2; opacity: 0.7; }
+.esp-cable, .esp-surface-cable { fill: none; stroke: var(--bq-ink); stroke-width: 2; }
+.esp-vsd, .esp-wellhead { fill: var(--bq-panel); stroke: var(--bq-ink); stroke-width: 1.5; }
+.esp-flow { stroke: var(--esp-fluid); stroke-width: 6; stroke-dasharray: 10 8; opacity: 0; }
+
+/* With JavaScript the picture follows the steps: the string waits at surface until it is run in, the
+   static level shows until the well produces, and power and flow animate. */
+.esp-page.esp-ready .esp-string { transition: transform 1.8s ease-in-out; } /* not on load: the string starts at surface */
+.esp-page.has-js:not([data-state~="run-in"]) .esp-string { transform: translateY(var(--esp-lift)); }
+.esp-page.has-js .esp-level-producing { display: none; }
+.esp-page.has-js[data-state~="producing"] .esp-level-producing { display: inline; }
+.esp-page.has-js[data-state~="producing"] .esp-level-static { display: none; }
+.esp-page[data-state~="powered"] .esp-cable, .esp-page[data-state~="powered"] .esp-surface-cable { stroke: var(--bq-amber); }
+.esp-page[data-state~="powered"] .esp-vsd { stroke: var(--bq-amber); }
+.esp-page[data-state~="powered"] .esp-spin { animation: esp-spin 0.35s linear infinite; }
+.esp-page[data-state~="producing"]:not(.esp-no-flow) .esp-flow { opacity: 1; animation: esp-flow var(--esp-speed, 1.5s) linear infinite; }
+@keyframes esp-spin { from { transform: translateY(0); } to { transform: translateY(6px); } }
+@keyframes esp-flow { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -18; } } /* the line runs pump to surface: up */
+@media (prefers-reduced-motion: reduce) {
+  .esp-string { transition: none; }
+  .esp-page[data-state~="powered"] .esp-spin, .esp-page[data-state~="producing"] .esp-flow { animation: none; }
+}

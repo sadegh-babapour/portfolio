@@ -102,6 +102,7 @@ def _import_pages():
     import app.pages.forecast  # noqa: F401  (/forecast, decline curves)
     import app.pages.forecast_field  # noqa: F401  (/forecast/field, roll-up and type curve)
     import app.pages.forecast_water  # noqa: F401  (/forecast/water, water-oil ratio)
+    import app.pages.engineering  # noqa: F401  (/engineering hub, /engineering/esp)
 
 
 # ── run ───────────────────────────────────────────────────────────

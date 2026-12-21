@@ -284,7 +284,7 @@ def field_page(request: Request):
     chart_script = versioned_static(STATIC_DIR / "forecast-chart.js")
     body = f"""
 <div class="sp-wrap sp-page fc-page">
-  <p class="sp-eyebrow">Production forecasting</p>
+  <p class="sp-eyebrow"><a href="/engineering">Engineering</a> · Production forecasting</p>
   {page_tabs("field")}
   <h1>Field forecast and type curve</h1>
   <p class="sp-lede">Four public Montney gas fields, each one operator's development drilled

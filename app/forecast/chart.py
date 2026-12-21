@@ -61,15 +61,22 @@ def decline_plot(result: dict, *, years_ahead: int | None = 10, x_axis: str = "d
     if x.log and shade[0] <= 0:  # the fit window cannot start at zero on a log axis
         shade = (min(x_of(p) for p in history), shade[1])
 
-    inside = [p for p in history if month_index(p[0]) >= fit_start]
-    outside = [p for p in history if month_index(p[0]) < fit_start]
-    series = [
-        Series("points", "fc-point is-outside", [(x_of(p), p[1]) for p in outside],
-               titles=[f"{p[0]}: {fmt_number(p[1])} {unit}" for p in outside]),
-        Series("points", "fc-point", [(x_of(p), p[1]) for p in inside], label="history",
-               titles=[f"{p[0]}: {fmt_number(p[1])} {unit}" for p in inside]),
-        Series("line", "fc-fit", [(x_of(p), p[1]) for p in fitted], label="fit"),
-    ]
+    excluded = _months(result["settings"].get("exclude") or "")
+    inside = [p for p in history if month_index(p[0]) >= fit_start and p[0] not in excluded]
+    outside = [p for p in history if month_index(p[0]) < fit_start and p[0] not in excluded]
+    left_out = [p for p in history if p[0] in excluded]
+
+    def points(cls: str, rows, label=None, note="") -> Series:
+        # Every history point carries its month (data-key), so the data-cleaning lasso in
+        # static/forecast.js can name the months it selects.
+        return Series("points", cls, [(x_of(p), p[1]) for p in rows], label=label,
+                      titles=[f"{p[0]}: {fmt_number(p[1])} {unit}{note}" for p in rows],
+                      keys=[p[0] for p in rows])
+
+    series = [points("fc-point is-outside", outside), points("fc-point", inside, "history")]
+    if left_out:
+        series.append(points("fc-point is-excluded", left_out, "excluded", " (excluded)"))
+    series.append(Series("line", "fc-fit", [(x_of(p), p[1]) for p in fitted], label="fit"))
     # The forecast starts where the fit ends on a time axis. On a cumulative axis the fit runs on
     # its own cumulative and the forecast on the actual one, so they are drawn apart.
     joined = ([fitted[-1]] if fitted and x_axis != "cumulative" else []) + list(forecast)
@@ -83,6 +90,16 @@ def decline_plot(result: dict, *, years_ahead: int | None = 10, x_axis: str = "d
             marks.append(Mark("fc-switch", x=x_of(at), label="terminal decline"))
     return Plot(x=x, y=Axis("number", log=y_scale == "log", label=unit), series=series,
                 marks=marks, shade=shade, aria=_summary(result))
+
+
+def _months(text: str) -> set[str]:
+    """The months named by settings["exclude"] ("2015-03,2016-01..2016-06") as YYYY-MM."""
+    out = set()
+    for item in filter(None, text.split(",")):
+        first, _, last = item.partition("..")
+        a, b = month_index(first), month_index(last or first)
+        out.update(f"{i // 12}-{i % 12 + 1:02d}" for i in range(a, b + 1))
+    return out
 
 
 def _summary(result: dict) -> str:

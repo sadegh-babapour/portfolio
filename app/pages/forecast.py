@@ -136,7 +136,8 @@ def results_html(result: dict, years_ahead: int | None, *, x_axis: str = "date",
                   if years_ahead and result["series"]["forecast"] else "")
     return f"""
 <div class="fc-results" data-rate-unit="{escape(units['rate'], quote=True)}"
-     data-limit="{settings['economic_limit']:.6g}" data-fit-start="{escape(settings['fit_start'], quote=True)}">
+     data-limit="{settings['economic_limit']:.6g}" data-fit-start="{escape(settings['fit_start'], quote=True)}"
+     data-exclude="{escape(settings['exclude'], quote=True)}">
   <div class="fc-head">
     <h2>{escape(well.get("name") or "Your upload")}</h2>
     <p class="sp-muted">{meta}</p>
@@ -148,9 +149,13 @@ def results_html(result: dict, years_ahead: int | None, *, x_axis: str = "date",
                  segmented("y_scale", "Rate scale", SCALES_LOG_FIRST, y_scale, form="fc-form"),
                  segmented("years_ahead", "Forecast shown", (("10", "10 years"), ("all", "To the limit")),
                            "all" if years_ahead is None else "10", form="fc-form"))}
+  {CLEAN_CONTROLS}
   <figure class="fc-figure">{decline_charts(result, years_ahead=years_ahead, x_axis=x_axis, x_scale=x_scale, y_scale=y_scale)}
     <figcaption class="sp-muted">{"Producing-day" if settings["basis"] == "producing" else "Calendar-day"} rate. {chart_caption(x_axis, x_scale, y_scale)}
       Shaded: the months used in the fit. {range_note}</figcaption></figure>
+  <p class="fc-clean-hint" id="fc-clean-hint" hidden>Drag a loop around points to leave them out of
+    the fit (a loop round points already left out brings them back); tap a point to switch just
+    that one. Then press Done. Escape cancels.</p>
   <div class="fc-tiles">{tile_html}</div>
   <div class="fc-split">
     <table class="fc-table"><caption>Fit: {escape(MODEL_LABELS[settings['model']])}</caption>{fit_table}</table>
@@ -159,6 +164,19 @@ def results_html(result: dict, years_ahead: int | None, *, x_axis: str = "date",
   </div>
   {warnings}
 </div>"""
+
+
+# Data cleaning (static/forecast.js): one button that reads "Clean data", then "Done (n left
+# out)"; Undo and "Original data" light up once there is something to undo or restore. Their
+# row has a fixed layout (the hint goes below the chart), so the chart never moves while you
+# draw on it. Needs JavaScript, so CSS hides it until the script marks the page live; without
+# it, the form's "Months left out" box does the same job.
+CLEAN_CONTROLS = (
+    '<div class="fc-clean" role="group" aria-label="Clean the data">'
+    '<button type="button" class="sp-button fc-clean-main" id="fc-clean" aria-pressed="false">Clean data</button>'
+    '<button type="button" class="sp-button" id="fc-clean-undo" hidden>Undo</button>'
+    '<button type="button" class="sp-button" id="fc-clean-reset" hidden>Original data</button>'
+    "</div>")
 
 
 def _error_html(message: str) -> str:
@@ -223,6 +241,9 @@ def _form(payload: ResultsRequest) -> str:
       <span>Allow b up to 2 (flagged)</span></label>
     <label class="fc-field"><span>Fit from (blank = peak month)</span>
       <input type="month" name="fit_start" value="{escape(payload.fit_start or "", quote=True)}"></label>
+    <label class="fc-field"><span>Months left out of the fit (e.g. 2015-03, 2016-01..2016-06; or use “Clean data” by the chart)</span>
+      <input type="text" name="exclude" id="fc-exclude" autocomplete="off" spellcheck="false"
+             value="{escape(payload.exclude or "", quote=True)}"></label>
   </fieldset>
   <fieldset>
     <legend>Forecast</legend>
@@ -272,6 +293,9 @@ HOW_IT_WORKS = f"""
       <p>Each Arps model, q(t) = q<sub>i</sub> / (1 + b·D<sub>i</sub>·t)<sup>1/b</sup>, is fitted by
         least squares on log(rate), so late months count as much as early ones. R² and RMSE are
         reported on the rates themselves. b is held between 0 and 1 unless you allow up to 2.</p>
+      <p>Bad months (a choke-back, a flush after a workover, a reporting error) can be left out:
+        press “Clean data” by the chart and draw a loop round them, or list them in the form. They
+        drop out of the fit only; what they produced still counts.</p>
     </div>
     <div>
       <h3>The forecast</h3>

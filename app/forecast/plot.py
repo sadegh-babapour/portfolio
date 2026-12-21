@@ -40,6 +40,7 @@ class Series:
     points: list  # (x, y) for points and lines; (x, y_low, y_high) for bands
     label: str | None = None  # legend entry; None = not in the legend
     titles: list[str] | None = None  # hover text per point ("points" only)
+    keys: list[str] | None = None  # per point, written as data-key (the month, for data cleaning)
 
 
 @dataclass
@@ -275,7 +276,8 @@ def render(plot: Plot, *, size=WIDE, cls: str = "") -> str:
                 if not (sx.visible(x) and sy.visible(y)):
                     continue
                 title = f"<title>{escape(s.titles[i])}</title>" if s.titles else ""
-                parts.append(f'<circle class="{s.cls}" cx="{sx(x):.1f}" cy="{sy(y):.1f}" r="2.6">{title}</circle>')
+                key = f' data-key="{escape(s.keys[i], quote=True)}"' if s.keys else ""
+                parts.append(f'<circle class="{s.cls}" cx="{sx(x):.1f}" cy="{sy(y):.1f}" r="2.6"{key}>{title}</circle>')
 
     # Legend, above the plot, after the y-axis label (wrapped onto rows when needed).
     for s, lx, row in legend:

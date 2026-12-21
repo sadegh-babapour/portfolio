@@ -29,6 +29,7 @@ SHORT_HISTORY_MONTHS = 12
 WEAK_R2 = 0.7
 RECENT_MONTHS = 3
 RECENT_GAP = 0.30
+EXCLUDED_SHARE = 0.25  # warn harder when the user excluded more than this share of the fit window
 PART_MONTH_SHARE = 0.10  # warn when more than this share of fit months were part months  # recent production this far off the curve gets a warning
 
 
@@ -101,9 +102,14 @@ def forecast(
     economic_limit: float,
     fit_start: date | None = None,
     compare: bool = True,
+    exclude: frozenset[date] = frozenset(),
 ) -> Forecast:
     """compare=False fits only `model` (the field roll-up fits many wells and needs no
-    side-by-side comparison); `fits` then holds that one model."""
+    side-by-side comparison); `fits` then holds that one model.
+
+    `exclude` holds months (first of the month) the user took out of the fit while cleaning
+    the data. They still count as produced volume; only the fit ignores them, and the default
+    fit start is the peak of the months that remain."""
     if model not in MODELS:
         raise ValueError(f"model must be one of {', '.join(MODELS)}")
     if not 0 < b_max <= B_EXTENDED_MAX:
@@ -116,9 +122,11 @@ def forecast(
     if not history:
         raise ValueError("the history is empty")
 
-    start = fit_start or default_fit_start(history)
+    kept = [m for m in history if m.month not in exclude]
+    start = fit_start or default_fit_start(kept or history)
     window = [m for m in history if m.month >= start]
-    used = [m for m in window if m.rate > 0]
+    used = [m for m in window if m.rate > 0 and m.month not in exclude]
+    excluded = sum(1 for m in window if m.month in exclude)
     if len(used) < MIN_FIT_MONTHS:
         raise ValueError(f"need at least {MIN_FIT_MONTHS} producing months after the fit start")
     t = np.array([month_time(start, m.month) for m in used])
@@ -162,7 +170,7 @@ def forecast(
         limit_date = add_months(start, int(math.floor(t_limit * 12)))
 
     warnings = _warnings(fit, history, window, used, curve, start, t_last, t_end, remaining,
-                         capped, t_limit, economic_limit, b_max, terminal_decline, model)
+                         capped, t_limit, economic_limit, b_max, terminal_decline, model, excluded)
     return Forecast(
         fit=fit,
         fits=fits,
@@ -182,7 +190,7 @@ def forecast(
 
 
 def _warnings(fit, history, window, used, curve, start, t_last, t_end, remaining, capped,
-              t_limit, economic_limit, b_max, terminal_decline, model) -> tuple[str, ...]:
+              t_limit, economic_limit, b_max, terminal_decline, model, excluded=0) -> tuple[str, ...]:
     notes: list[str] = []
     if len(used) < SHORT_HISTORY_MONTHS:
         notes.append(f"Short history: the fit uses {len(used)} months. Under a year of decline "
@@ -200,7 +208,13 @@ def _warnings(fit, history, window, used, curve, start, t_last, t_end, remaining
     if fit.r2 < WEAK_R2:
         notes.append(f"Weak fit: R² = {fit.r2:.2f}. The production does not follow a single "
                      "decline; look for workovers, shut-ins or a change in operation.")
-    skipped = len(window) - len(used)
+    if excluded:
+        share = excluded / len(window)
+        notes.append(f"You excluded {excluded} month{'s' if excluded != 1 else ''} in the fit window "
+                     f"({share:.0%} of it). They still count in the volume produced to date."
+                     + (" That is a large share: make sure the fit still describes the well, not "
+                        "just the months you kept." if share > EXCLUDED_SHARE else ""))
+    skipped = len(window) - len(used) - excluded
     if skipped:
         notes.append(f"{skipped} month{'s' if skipped != 1 else ''} with no production "
                      f"{'were' if skipped != 1 else 'was'} left out of the fit.")

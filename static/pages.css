@@ -285,19 +285,69 @@ html[data-theme="dark"] .fc-v7 { --fc-v: #9887ef; } html[data-theme="dark"] .fc-
 .fc-form .fc-seg-options { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; width: 100%; }
 .fc-form .fc-seg span { padding: 0.32rem 0.25rem; font-size: 0.8rem; text-align: center; }
 .fc-chart .fc-arps { fill: none; stroke: var(--bq-muted); stroke-width: 2; stroke-dasharray: 2 4; }
-/* Data cleaning on the single-well chart (static/forecast.js). The row keeps its size when
-   Undo / Original data come and go (visibility, not display), so the chart never jumps. */
-.fc-clean { display: none; gap: 0.4rem; margin: 0.1rem 0 0.4rem; }
-.fc-page.is-live .fc-clean { display: flex; flex-wrap: wrap; }
-.fc-clean .sp-button { min-height: 36px; padding: 0.3rem 0.8rem; background: var(--bq-panel); font-size: 0.85rem; white-space: nowrap; cursor: pointer; }
-.fc-clean .sp-button[hidden] { display: inline-block; visibility: hidden; }
-.fc-clean .fc-clean-main { min-width: 10.5rem; }
-@media (max-width: 600px) { .fc-clean .sp-button { padding: 0.3rem 0.6rem; font-size: 0.8rem; } .fc-clean .fc-clean-main { min-width: 8.8rem; } }
-.fc-clean .fc-clean-main[aria-pressed="true"] { background: var(--bq-blue); border-color: var(--bq-blue); color: #fff; }
-.fc-clean-hint { margin: 0.2rem 0 0.8rem; padding: 0.45rem 0.7rem; border-radius: 8px; border: 1px solid var(--bq-line); background: var(--bq-page); font-size: 0.85rem; }
-.fc-clean-hint[hidden] { display: none; }
-.fc-page.is-cleaning .fc-figure .fc-chart { cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; }
+/* Chart tools (static/forecast-chart.js; app/pages/forecast.py chart_tools): pick what a drag
+   on the chart does, plus that tool's actions. Hidden without JavaScript, where the form's own
+   fields do the same jobs. Actions for other tools are display:none; the ones for this tool
+   are greyed out (disabled), not hidden, until there is something to do, so nothing moves. */
+.fc-form.is-live .fc-nojs { display: none; }
+.fc-tools { display: none; }
+.fc-results { container-type: inline-size; container-name: fc-results; }
+.fc-page.is-live .fc-tools { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0.4rem 0.75rem; margin: 0.15rem 0 0.4rem; }
+.fc-tool-pick { display: inline-flex; border: 1px solid var(--bq-line); border-radius: 10px; overflow: hidden; background: var(--bq-panel); }
+.fc-tool { display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem; min-height: 36px; padding: 0.3rem 0.75rem; border: 0; border-right: 1px solid var(--bq-line); background: transparent; color: var(--bq-ink); font: inherit; font-size: 0.85rem; cursor: pointer; }
+.fc-tool:last-child { border-right: 0; }
+.fc-tool:hover { background: var(--bq-page); }
+.fc-tool[aria-pressed="true"] { background: var(--bq-blue); color: #fff; }
+.fc-tool:focus-visible, .fc-act:focus-visible { outline: 2px solid var(--bq-blue); outline-offset: 2px; }
+.fc-tool-actions { display: flex; flex-wrap: nowrap; justify-content: flex-end; gap: 0.4rem; min-height: 36px; }
+.fc-tools .fc-act { display: none; align-items: center; gap: 0.35rem; min-height: 36px; padding: 0.3rem 0.7rem; background: var(--bq-panel); font-size: 0.85rem; white-space: nowrap; cursor: pointer; }
+.fc-tools[data-tool="fit"] .fc-act[data-for~="fit"],
+.fc-tools[data-tool="zoom"] .fc-act[data-for~="zoom"],
+.fc-tools[data-tool="clean"] .fc-act[data-for~="clean"] { display: inline-flex; }
+.fc-tools .fc-act:disabled { opacity: 0.4; cursor: default; }
+.fc-tools .fc-act.is-primary:not(:disabled) { background: var(--bq-blue); border-color: var(--bq-blue); color: #fff; }
+.fc-tools #fc-clean-done { min-width: 10rem; justify-content: center; }
+.fc-tools .fc-act.is-icon-always { padding: 0.3rem 0.6rem; }
+.fc-tools .fc-act.is-icon-always span { display: none; }
+.fc-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.fc-tool-hint { grid-column: 1 / -1; margin: 0; font-size: 0.82rem; line-height: 1.4; min-height: 2.8em; }
+.fc-tool-hint span { display: none; }
+.fc-tools[data-tool="fit"] .fc-tool-hint [data-for="fit"],
+.fc-tools[data-tool="zoom"] .fc-tool-hint [data-for="zoom"],
+.fc-tools[data-tool="clean"] .fc-tool-hint [data-for="clean"] { display: inline; }
+/* Too narrow for the tools and every action on one line: the actions always get a row of
+   their own (whichever tool is on), so switching tools never moves the chart. */
+@container fc-results (max-width: 719px) {
+  .fc-page.is-live .fc-tools { grid-template-columns: 1fr; }
+  .fc-tool-actions { justify-content: flex-start; }
+  .fc-tools #fc-clean-done { margin-left: auto; }
+  .fc-tool-hint { min-height: 4.2em; }
+}
+@container fc-results (max-width: 520px) {
+  .fc-tool-pick { display: flex; }
+  .fc-tool { flex: 1; padding: 0.3rem 0.4rem; }
+  .fc-tools .fc-act { padding: 0.3rem 0.55rem; font-size: 0.8rem; }
+  .fc-tools .fc-act.is-icon-narrow { padding: 0.3rem 0.6rem; }
+  .fc-tools .fc-act.is-icon-narrow span { display: none; }
+  .fc-tools #fc-clean-done { min-width: 9.4rem; }
+  .fc-tool-hint { min-height: 5.6em; }
+}
+/* What a drag does on each tool: the cursor says so, and touch-action keeps a finger's drag
+   on the chart (fit start: sideways only, so the page still scrolls up and down). */
+.fc-page.is-live .fc-chart[data-tool="fit"] { cursor: ew-resize; touch-action: pan-y; }
+.fc-page.is-live .fc-chart[data-tool="zoom"] { cursor: zoom-in; touch-action: none; }
+.fc-page.is-live .fc-chart[data-tool="clean"] { cursor: crosshair; touch-action: none; }
+.fc-page.is-live .fc-chart[data-tool] { user-select: none; -webkit-user-select: none; }
 .fc-page.is-cleaning .fc-form, .fc-page.is-cleaning .fc-toolbar .fc-seg { opacity: 0.45; }
 .fc-chart .fc-lasso { fill: rgba(37, 125, 224, 0.12); stroke: var(--bq-blue); stroke-width: 1.2; stroke-dasharray: 4 3; }
 .fc-page.is-cleaning .fc-chart .fc-point.is-excluded:not(.is-picked) { fill: var(--bq-blue); stroke: none; opacity: 0.75; }
 .fc-chart .fc-point.is-picked { fill: none; stroke: var(--bq-ink); stroke-width: 1.4; opacity: 1; }
+.fc-chart .fc-zoom-box { fill: rgba(31, 111, 235, 0.12); stroke: var(--bq-blue); stroke-width: 1; stroke-dasharray: 4 3; pointer-events: none; }
+.fc-chart .fc-nogo { fill: rgba(210, 60, 60, 0.12); pointer-events: none; }
+.fc-chart .fc-handle, .fc-chart .fc-handle * { pointer-events: none; }
+.fc-chart .fc-handle-line { stroke: var(--bq-blue); stroke-width: 2; stroke-dasharray: 6 4; }
+.fc-chart .fc-handle-label { fill: var(--bq-blue); font-weight: 600; paint-order: stroke; stroke: var(--bq-panel); stroke-width: 3px; }
+.fc-chart .fc-handle.is-dragging .fc-handle-line { stroke-dasharray: none; }
+.fc-live-button { display: none; }
+.fc-page.is-live .fc-live-button { display: inline-flex; min-height: 36px; padding: 0.3rem 0.8rem; background: var(--bq-panel); font-size: 0.85rem; cursor: pointer; }
+.fc-recover { margin: 0.6rem 0 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }

@@ -86,13 +86,13 @@ class PageTests(unittest.TestCase):
 
     def test_cleaning_controls_sit_beside_the_chart(self):
         html = page.forecast_page(request(b"well_id=29395-00")).body.decode()
-        self.assertIn('id="fc-clean" aria-pressed="false">Clean data</button>', html)
-        self.assertIn('id="fc-clean-undo" hidden>Undo</button>', html)
-        self.assertIn('id="fc-clean-reset" hidden>Original data</button>', html)
-        self.assertIn('id="fc-clean-hint" hidden', html)
-        toolbar = html.index('class="fc-toolbar"')
-        self.assertLess(toolbar, html.index('id="fc-clean"'))
-        self.assertLess(html.index('id="fc-clean"'), html.index('<figure class="fc-figure">'))
+        self.assertIn('data-tool="clean" aria-pressed="false">', html)
+        for button in ("fc-clean-undo", "fc-clean-reset", "fc-clean-cancel", "fc-clean-done"):
+            self.assertIn(f'id="{button}"', html)
+        self.assertRegex(html, r'id="fc-clean-undo"[^>]*aria-label="Undo"[^>]* disabled>')  # nothing to undo yet
+        tools = html.index('class="fc-tools"')
+        self.assertLess(html.index('class="fc-toolbar"'), tools)
+        self.assertLess(tools, html.index('<figure class="fc-figure">'))
 
     def test_bad_list_shows_a_message(self):
         html = page.forecast_page(request(b"well_id=29395-00&exclude=soon")).body.decode()

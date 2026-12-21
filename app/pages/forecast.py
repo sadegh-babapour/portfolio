@@ -45,8 +45,9 @@ class ResultsRequest(FitRequest):
 
 
 def page_tabs(current: str) -> str:
-    """Links between the single-well and field pages."""
-    tabs = (("well", "/forecast", "Single well"), ("field", "/forecast/field", "Field roll-up and type curve"))
+    """Links between the forecast pages."""
+    tabs = (("well", "/forecast", "Single well"), ("field", "/forecast/field", "Field roll-up and type curve"),
+            ("water", "/forecast/water", "Water-oil ratio"))
     links = "".join(
         f'<a href="{href}"{" aria-current=\"page\" class=\"is-current\"" if key == current else ""}>{label}</a>'
         for key, href, label in tabs)
@@ -200,7 +201,7 @@ def _form(payload: ResultsRequest) -> str:
         groups += f'<optgroup label="{label}">{_options(payload.well_id or "", choices)}</optgroup>'
     for group in catalogue["fields"].values():  # field wells not already listed above
         choices = [(i, catalogue["wells"][i].name) for i in group.well_ids if i not in catalogue["examples"]]
-        groups += (f'<optgroup label="{escape(group.name, quote=True)} (field page)">'
+        groups += (f'<optgroup label="{escape(group.name, quote=True)}">'
                    f'{_options(payload.well_id or "", choices)}</optgroup>')
     limit = "" if payload.economic_limit is None else f"{payload.economic_limit:g}"
     return f"""

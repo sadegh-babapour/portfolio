@@ -32,7 +32,9 @@ class CatalogueTests(unittest.TestCase):
         self.assertGreaterEqual(len(catalogue["wells"]), 5)
         for well in catalogue["wells"].values():
             self.assertIn(well.product, {"gas", "oil"})
-            self.assertGreater(len(well.months), 60)
+            self.assertEqual(len(well.water), len(well.months))  # water rides along every month
+        for well_id in catalogue["examples"]:  # field groups keep short-lived wells too
+            self.assertGreater(len(catalogue["wells"][well_id].months), 60)
 
     def test_missing_months_become_zero_months(self):
         well = load_catalogue()["wells"]["29395-00"]

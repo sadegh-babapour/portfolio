@@ -191,7 +191,7 @@ class PageTests(unittest.TestCase):
         self.assertIn("TOURMALINE HZ SUNDOWN", html)
         self.assertIn("Mcf/d", html)
         self.assertIn("above 1", html)
-        self.assertIn('<option value="all" selected>', html)
+        self.assertIn('name="years_ahead" value="all" form="fc-form" checked', html)
 
     def test_bad_query_falls_back_to_defaults_with_a_message(self):
         response = page.forecast_page(request(query=b"model=cubic"))

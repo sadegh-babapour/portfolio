@@ -185,7 +185,7 @@
 .fc-upload { margin-top: 0.25rem; font-size: 0.9rem; }
 .fc-upload summary { cursor: pointer; color: var(--bq-blue); font-weight: 600; padding: 0.25rem 0; }
 .fc-upload p { margin: 0.35rem 0 0.6rem; font-size: 0.85rem; }
-.fc-form.is-live .fc-submit { display: none; }
+.fc-form.is-live .fc-submit, .fc-page.is-live .fc-apply { display: none; }
 .fc-submit { width: 100%; justify-content: center; }
 .fc-panel { min-width: 0; transition: opacity 0.15s; }
 .fc-panel.is-loading { opacity: 0.55; }
@@ -201,6 +201,9 @@
 .fc-chart .fc-window { fill: var(--bq-chip); opacity: 0.6; }
 .fc-chart .fc-grid { stroke: var(--bq-line); stroke-width: 1; }
 .fc-chart .fc-grid.is-minor { stroke-dasharray: 2 4; }
+/* Log paper: firm decade lines, faint lines at 2-9 of each decade. */
+.fc-chart .fc-grid.is-decade { stroke: var(--bq-muted); stroke-opacity: 0.55; }
+.fc-chart .fc-grid.is-log-minor { stroke-width: 0.7; stroke-opacity: 0.7; }
 .fc-chart .fc-tick { fill: var(--bq-muted); font-size: 12px; }
 .fc-chart .fc-point { fill: var(--bq-blue); opacity: 0.75; }
 .fc-chart .fc-point.is-outside { fill: var(--bq-muted); opacity: 0.5; }
@@ -268,3 +271,21 @@ html[data-theme="dark"] .fc-v5 { --fc-v: #e24d8b; } html[data-theme="dark"] .fc-
 html[data-theme="dark"] .fc-v7 { --fc-v: #9887ef; } html[data-theme="dark"] .fc-v8 { --fc-v: #eb6263; }
 .fc-chart .fc-layer, .fc-chart rect.fc-layer { fill: var(--fc-v); }
 .fc-swatch { display: inline-block; width: 0.75rem; height: 0.75rem; margin-right: 0.4rem; border-radius: 3px; background: var(--fc-v); vertical-align: -1px; }
+/* Pill buttons for short choices (radio inputs), in the form and in the chart toolbars. */
+.fc-seg { margin: 0 0 0.65rem; padding: 0; border: 0; min-width: 0; }
+.fc-form .fc-seg legend { margin-bottom: 0.2rem; color: var(--bq-muted); font-size: 0.9rem; font-weight: 400; letter-spacing: 0; text-transform: none; }
+.fc-seg-options { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border: 1px solid var(--bq-field); border-radius: 9px; background: var(--bq-page); }
+.fc-seg label { position: relative; }
+.fc-seg input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.fc-seg span { display: block; padding: 0.3rem 0.7rem; border-radius: 7px; color: var(--bq-muted); font-size: 0.85rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.fc-seg label:hover span { color: var(--bq-ink); }
+.fc-seg input:checked + span { background: var(--bq-blue); color: #fff; }
+.fc-seg input:focus-visible + span { outline: 3px solid var(--bq-sky); outline-offset: 1px; }
+.fc-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.4rem 1rem; margin: 0.9rem 0 0.25rem; padding: 0.6rem 0.75rem 0; border-top: 1px solid var(--bq-line); }
+.fc-toolbar .fc-seg { margin-bottom: 0.6rem; }
+.fc-toolbar .fc-seg legend { margin-bottom: 0.2rem; color: var(--bq-muted); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.fc-toolbar .fc-seg span { padding: 0.22rem 0.6rem; font-size: 0.8rem; }
+.fc-apply { margin-bottom: 0.6rem; padding: 0.3rem 0.8rem; font-size: 0.85rem; }
+/* In the narrow settings column the pills share the width evenly, on one line. */
+.fc-form .fc-seg-options { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; width: 100%; }
+.fc-form .fc-seg span { padding: 0.32rem 0.25rem; font-size: 0.8rem; text-align: center; }

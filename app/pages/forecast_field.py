@@ -16,12 +16,24 @@ from nicegui import app as fastapi_app
 from pydantic import Field, ValidationError
 
 from app.forecast.api import DEFAULT_FIELD, FieldRequest, check_rate, run_field
-from app.forecast.chart import FIELD_X_AXES, rollup_plot, type_curve_plot, vintage_class
+from app.forecast.chart import rollup_plot, type_curve_plot, vintage_class
 from app.forecast.data import load_catalogue
 from app.forecast.plot import render_both
-from app.pages.forecast import MODEL_LABELS, _credit, _fmt, _options, _volume, page_tabs
+from app.pages.forecast import (
+    BASIS_CHOICES,
+    MODEL_SHORT,
+    SCALES_LINEAR_FIRST,
+    SCALES_LOG_FIRST,
+    _credit,
+    _fmt,
+    _volume,
+    chart_toolbar,
+    page_tabs,
+    segmented,
+)
 from app.pages.static_site import STATIC_DIR, render_page, versioned_static
 
+FORM_ID = "fc-field-form"
 DESCRIPTION = (
     "A field forecast from public BC Montney gas wells: every well fitted with an Arps decline, "
     "rolled up by vintage year, and a type curve with P10-P90 range built from the "
@@ -31,9 +43,12 @@ DESCRIPTION = (
 
 class FieldPageRequest(FieldRequest):
     years_ahead: int | None = 10
-    x_axis: str = Field(default="time", pattern="^(time|cumulative)$")
-    x_scale: str = Field(default="linear", pattern="^(linear|log)$")
+    # Each chart has its own view: what goes along the bottom, and linear or log scales.
+    rollup_x: str = Field(default="time", pattern="^(time|cumulative)$")
+    rollup_x_scale: str = Field(default="linear", pattern="^(linear|log)$")
     rollup_y: str = Field(default="linear", pattern="^(linear|log)$")
+    type_x: str = Field(default="months", pattern="^(months|cumulative)$")
+    type_x_scale: str = Field(default="linear", pattern="^(linear|log)$")
     type_y: str = Field(default="log", pattern="^(linear|log)$")
 
 
@@ -59,14 +74,24 @@ def results_html(result: dict, payload: FieldPageRequest) -> str:
     tile_html = "".join(f'<div class="fc-tile"><span>{label}</span><b>{_volume(value, units["volume"])}</b></div>'
                         for label, value in tiles)
 
-    stacked = payload.x_axis == "time" and payload.rollup_y == "linear"
+    stacked = payload.rollup_x == "time" and payload.rollup_y == "linear"
     rollup_caption = ("Calendar-day field rate, stacked by the year each well started: each band is "
                       "one vintage. Left of the line is history, right of it the wells' forecasts."
                       if stacked else
                       "Calendar-day field rate, the sum of every well. Switch to a linear rate axis "
                       "against time to see it stacked by vintage.")
-    rollup = _figure(rollup_plot(result, years_ahead=payload.years_ahead, x_axis=payload.x_axis,
-                                 x_scale=payload.x_scale, y_scale=payload.rollup_y), rollup_caption)
+    rollup_tools = chart_toolbar(
+        FORM_ID,
+        segmented("rollup_x", "Along the bottom", (("time", "Date"), ("cumulative", "Cumulative")),
+                  payload.rollup_x, form=FORM_ID),
+        segmented("rollup_x_scale", "Bottom scale", SCALES_LINEAR_FIRST, payload.rollup_x_scale, form=FORM_ID)
+        if payload.rollup_x == "cumulative" else "",
+        segmented("rollup_y", "Rate scale", SCALES_LINEAR_FIRST, payload.rollup_y, form=FORM_ID),
+        segmented("years_ahead", "Forecast shown", (("10", "10 years"), ("all", "To the limit")),
+                  "all" if payload.years_ahead is None else "10", form=FORM_ID))
+    rollup = rollup_tools + _figure(
+        rollup_plot(result, years_ahead=payload.years_ahead, x_axis=payload.rollup_x,
+                    x_scale=payload.rollup_x_scale, y_scale=payload.rollup_y), rollup_caption)
 
     type_section = ""
     if tc is not None:
@@ -75,8 +100,15 @@ def results_html(result: dict, payload: FieldPageRequest) -> str:
                         f"{stat.lower()} rate of all {tc['wells']} wells in each month (a well's own "
                         "forecast fills in after its history ends). Shaded: P10 to P90. Dashed: the "
                         f"Arps curve fitted to the {stat.lower()} over the first {tc['fit_months']} months.")
-        figure = _figure(type_curve_plot(result, years_ahead=payload.years_ahead, x_axis=payload.x_axis,
-                                         x_scale=payload.x_scale, y_scale=payload.type_y), type_caption)
+        type_tools = chart_toolbar(
+            FORM_ID,
+            segmented("type_x", "Along the bottom", (("months", "Months from peak"), ("cumulative", "Cumulative")),
+                      payload.type_x, form=FORM_ID),
+            segmented("type_x_scale", "Bottom scale", SCALES_LINEAR_FIRST, payload.type_x_scale, form=FORM_ID),
+            segmented("type_y", "Rate scale", SCALES_LOG_FIRST, payload.type_y, form=FORM_ID))
+        figure = type_tools + _figure(
+            type_curve_plot(result, years_ahead=payload.years_ahead, x_axis=payload.type_x,
+                            x_scale=payload.type_x_scale, y_scale=payload.type_y), type_caption)
         fit = tc["fit"]
         rate_unit = "× peak" if settings["normalize"] else units["rate"]
         rows = []
@@ -193,9 +225,8 @@ def _form(payload: FieldPageRequest) -> str:
             for w in wells)
         boxes += f'<div class="fc-year"><b>{year}</b>{items}</div>'
     limit = "" if payload.economic_limit is None else f"{payload.economic_limit:g}"
-    ahead = "all" if payload.years_ahead is None else "10"
     return f"""
-<form class="fc-form" id="fc-field-form" method="get" action="/forecast/field#results">
+<form class="fc-form" id="{FORM_ID}" method="get" action="/forecast/field#results">
   <input type="hidden" name="field_id" value="{escape(group.id, quote=True)}">
   <fieldset>
     <legend>Wells</legend>
@@ -209,41 +240,22 @@ def _form(payload: FieldPageRequest) -> str:
   </fieldset>
   <fieldset>
     <legend>Fit (every well)</legend>
-    <label class="fc-field"><span>Model</span><select name="model">
-      {_options(payload.model, MODEL_LABELS.items())}</select></label>
+    {segmented("model", "Model", MODEL_SHORT.items(), payload.model)}
     <label class="fc-check"><input type="checkbox" name="allow_high_b"{" checked" if payload.allow_high_b else ""}>
       <span>Allow b up to 2 (flagged)</span></label>
     <label class="fc-field"><span>Terminal decline, %/yr (0 = off)</span>
       <input type="number" name="terminal_decline_pct" min="0" max="99" step="0.5" value="{payload.terminal_decline_pct:g}"></label>
     <label class="fc-field"><span>Economic limit per well (blank = default)</span>
       <input type="number" name="economic_limit" id="fc-limit" min="0" step="any" value="{limit}"></label>
-    <label class="fc-field"><span>Units</span><select name="units" id="fc-units">
-      {_options(payload.units, (("metric", "Metric (e3m3)"), ("field", "Field (Mcf)")))}</select></label>
-    <label class="fc-field"><span>Rate basis</span><select name="basis">
-      {_options(payload.basis, (("calendar", "Calendar day"), ("producing", "Producing day")))}</select></label>
+    {segmented("units", "Units", (("metric", "Metric (e3m3)"), ("field", "Field (Mcf)")), payload.units)}
+    {segmented("basis", "Rate per", BASIS_CHOICES, payload.basis)}
   </fieldset>
   <fieldset>
     <legend>Type curve</legend>
-    <label class="fc-field"><span>Statistic</span><select name="stat">
-      {_options(payload.stat, (("mean", "Mean (adds up to the field)"), ("p50", "P50 (the middle well)")))}</select></label>
+    {segmented("stat", "Statistic", (("mean", "Mean"), ("p50", "P50")), payload.stat)}
+    <p class="fc-hint sp-muted">The mean adds up to the field; the P50 is the middle well.</p>
     <label class="fc-check"><input type="checkbox" name="normalize"{" checked" if payload.normalize else ""}>
       <span>Normalise: rate ÷ each well's peak</span></label>
-  </fieldset>
-  <fieldset>
-    <legend>Charts</legend>
-    <label class="fc-field"><span>Along the bottom</span><select name="x_axis">
-      {_options(payload.x_axis, FIELD_X_AXES.items())}</select></label>
-    <div class="fc-pair">
-      <label class="fc-field"><span>Field rate axis</span><select name="rollup_y">
-        {_options(payload.rollup_y, (("linear", "Linear"), ("log", "Log")))}</select></label>
-      <label class="fc-field"><span>Type curve rate axis</span><select name="type_y">
-        {_options(payload.type_y, (("log", "Log"), ("linear", "Linear")))}</select></label>
-    </div>
-    <label class="fc-field"><span>Bottom axis</span><select name="x_scale">
-      {_options(payload.x_scale, (("linear", "Linear"), ("log", "Log")))}</select></label>
-    <p class="fc-hint sp-muted">A date axis is always linear; log applies to months and cumulative.</p>
-    <label class="fc-field"><span>Forecast shown</span><select name="years_ahead">
-      {_options(ahead, (("10", "10 years ahead"), ("all", "To the economic limit")))}</select></label>
   </fieldset>
   <button class="sp-button is-primary fc-submit" type="submit">Run the field forecast</button>
 </form>"""

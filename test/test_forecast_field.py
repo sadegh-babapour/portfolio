@@ -165,6 +165,23 @@ class PlotTests(unittest.TestCase):
         self.assertEqual(svg.count("<polyline"), 2)  # split at the zero
         self.assertEqual(svg.count('<circle class="p"'), 1)
 
+    def test_log_axes_look_like_log_paper(self):
+        log = render(Plot(x=Axis("number"), y=Axis("number", log=True),
+                          series=[Series("line", "l", [(0, 1), (1, 1000)])]))
+        self.assertEqual(log.count('class="fc-grid is-decade"'), 4)  # 1, 10, 100, 1000
+        self.assertEqual(log.count('class="fc-grid is-log-minor"'), 3 * 8)  # 2-9 in each decade
+        linear = render(Plot(x=Axis("number"), y=Axis("number"),
+                             series=[Series("line", "l", [(0, 1), (1, 1000)])]))
+        self.assertNotIn("is-log-minor", linear)
+        self.assertNotIn("is-decade", linear)
+
+    def test_log_minor_lines_carry_no_labels(self):
+        svg = render(Plot(x=Axis("number", log=True), y=Axis("number"),
+                          series=[Series("line", "l", [(1, 1), (10000, 2)])]))
+        labels = re.findall(r'text-anchor="middle">([^<]+)<', svg)
+        self.assertIn("1,000", labels)
+        self.assertNotIn("3", labels)
+
     def test_tick_labels_are_short(self):
         self.assertEqual(tick_label(50.0), "50")
         self.assertEqual(tick_label(25000), "25k")
@@ -207,6 +224,9 @@ class ChartViewTests(unittest.TestCase):
             html = page.forecast_page(request("/forecast", query)).body.decode()
             self.assertIn('<svg class="fc-chart is-wide"', html, query)
             self.assertNotIn("fc-error", html, query)
+        html = page.forecast_page(request("/forecast")).body.decode()
+        self.assertIn('name="x_axis" value="cumulative" form="fc-form"', html)
+        self.assertNotIn('name="x_scale"', html)  # a date axis has no log option
         bad = page.forecast_page(request("/forecast", b"x_axis=sideways")).body.decode()
         self.assertIn("defaults are shown", bad)
 
@@ -236,6 +256,13 @@ class FieldPageTests(unittest.TestCase):
         self.assertRegex(self.html, r'<script src="/static/forecast-field\.js\?v=[0-9a-f]{12}" defer>')
         self.assertIn("Contains information licenced under the BC Energy Regulator Open Data Licence", self.text)
 
+    def test_each_chart_has_its_own_view_controls(self):
+        for name in ("rollup_x", "rollup_y", "type_x", "type_x_scale", "type_y", "years_ahead"):
+            self.assertRegex(self.html, rf'<input type="radio" name="{name}" value="[a-z0-9]+" form="fc-field-form"')
+        form = self.html[self.html.index('<form class="fc-form"'):self.html.index("</form>")]
+        self.assertNotIn('name="rollup_y"', form)  # the view controls sit with the charts, not in the form
+        self.assertEqual(self.html.count('class="fc-toolbar"'), 2)
+
     def test_tabs_link_the_two_pages(self):
         self.assertIn('href="/forecast"', self.html)
         self.assertIn('aria-current="page" class="is-current">Field roll-up', self.html)
@@ -250,7 +277,8 @@ class FieldPageTests(unittest.TestCase):
         self.assertNotIn('value="28063-00" checked', html)
 
     def test_settings_and_views(self):
-        for query in (b"x_axis=cumulative&x_scale=log&rollup_y=log", b"normalize=on&stat=p50",
+        for query in (b"rollup_x=cumulative&rollup_x_scale=log&rollup_y=log",
+                      b"type_x=cumulative&type_x_scale=log&type_y=linear", b"normalize=on&stat=p50",
                       b"units=field&model=exponential", b"years_ahead=all&allow_high_b=on"):
             html = field_page.field_page(request(query=query)).body.decode()
             self.assertNotIn("fc-error", html, query)

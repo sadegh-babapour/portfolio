@@ -126,31 +126,33 @@ class _Scale:
     def visible(self, value: float) -> bool:
         return value > 0 if self.axis.log else math.isfinite(value)
 
-    def ticks(self, length_px: float) -> list[tuple[float, str, bool]]:
-        """(value, label, major) pairs."""
+    def ticks(self, length_px: float) -> list[tuple[float, str, str]]:
+        """(value, label, grid) triples; grid is "major", "minor" or "log-minor". A label may be
+        empty: log axes draw a faint line at every 2-9 of a decade, like log paper, but label
+        only the decades (and 2 and 5 when there are few decades and room)."""
         if self.axis.kind == "month":
             first, last = int(self.lo // 12) + 1, int(self.hi // 12)
             year_px = 12 * length_px / (self.hi - self.lo)
             every = next(s for s in (1, 2, 5, 10, 20) if s * year_px >= MIN_LABEL_GAP or s == 20)
-            return [(year * 12, str(year), True) for year in range(first, last + 1) if year % every == 0]
+            return [(year * 12, str(year), "minor") for year in range(first, last + 1) if year % every == 0]
         if self.axis.log:
             decades = self.hi - self.lo
-            minors = (1, 2, 5) if decades <= 3 else (1,)
+            labelled = (1, 2, 5) if decades * 3 * MIN_LABEL_GAP <= length_px * 1.6 else (1,)
             out = []
             for decade in range(self.lo, self.hi + 1):
-                for step in minors:
+                for step in range(1, 10):
                     value = step * 10 ** decade
-                    if 10 ** self.lo <= value <= 10 ** self.hi:
-                        out.append((value, tick_label(value), step == 1))
-            if len(out) * MIN_LABEL_GAP > length_px * 1.6:  # too crowded: decades only
-                out = [t for t in out if t[2]]
+                    if not 10 ** self.lo * (1 - 1e-9) <= value <= 10 ** self.hi * (1 + 1e-9):
+                        continue
+                    label = tick_label(value) if step in labelled else ""
+                    out.append((value, label, "major" if step == 1 else "log-minor"))
             return out
         count = max(2, int(length_px // (MIN_LABEL_GAP * 1.4)))
         step = _nice_step(self.hi - self.lo, count)
         value = math.ceil(self.lo / step) * step
         out = []
         while value <= self.hi + step * 1e-9:
-            out.append((value, tick_label(round(value, 10)), True))
+            out.append((value, tick_label(round(value, 10)), "minor"))
             value += step
         return out
 
@@ -207,17 +209,22 @@ def render(plot: Plot, *, size=WIDE, cls: str = "") -> str:
         x0, x1 = sx(plot.shade[0]), sx(plot.shade[1])
         parts.append(f'<rect class="fc-window" x="{x0:.1f}" y="{top}" width="{max(x1 - x0, 0):.1f}" height="{plot_h}"/>')
 
-    for value, label, major in sy.ticks(plot_h):
+    # Grid. Linear axes get even, light lines; log axes look like log paper: a firm line at each
+    # decade and faint lines at 2-9 between, so the two kinds of axis never look alike.
+    grid_class = {"major": "fc-grid is-decade", "minor": "fc-grid", "log-minor": "fc-grid is-log-minor"}
+    for value, label, grid in sy.ticks(plot_h):
         yy = sy(value)
-        grid = "fc-grid" if major else "fc-grid is-minor"
-        parts.append(f'<line class="{grid}" x1="{left}" x2="{left + plot_w}" y1="{yy:.1f}" y2="{yy:.1f}"/>')
-        parts.append(f'<text class="fc-tick" x="{left - 6}" y="{yy + 4:.1f}" text-anchor="end">{label}</text>')
-    for value, label, _ in sx.ticks(plot_w):
+        parts.append(f'<line class="{grid_class[grid]}" x1="{left}" x2="{left + plot_w}" y1="{yy:.1f}" y2="{yy:.1f}"/>')
+        if label:
+            parts.append(f'<text class="fc-tick" x="{left - 6}" y="{yy + 4:.1f}" text-anchor="end">{label}</text>')
+    for value, label, grid in sx.ticks(plot_w):
         xx = sx(value)
         if not left - 0.5 <= xx <= left + plot_w + 0.5:
             continue
-        parts.append(f'<line class="fc-grid is-minor" x1="{xx:.1f}" x2="{xx:.1f}" y1="{top}" y2="{top + plot_h}"/>')
-        parts.append(f'<text class="fc-tick" x="{xx:.1f}" y="{top + plot_h + 18}" text-anchor="middle">{label}</text>')
+        line = grid_class[grid] if plot.x.log else "fc-grid is-minor"
+        parts.append(f'<line class="{line}" x1="{xx:.1f}" x2="{xx:.1f}" y1="{top}" y2="{top + plot_h}"/>')
+        if label:
+            parts.append(f'<text class="fc-tick" x="{xx:.1f}" y="{top + plot_h + 18}" text-anchor="middle">{label}</text>')
     if plot.y.label:
         parts.append(f'<text class="fc-tick fc-unit" x="4" y="22">{escape(plot.y.label)}</text>')
     if plot.x.label:

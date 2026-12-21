@@ -32,6 +32,9 @@ DESCRIPTION = (
 DEFAULT_WELL = "32256-00"
 MODEL_LABELS = {"exponential": "Exponential (b = 0)", "hyperbolic": "Hyperbolic (b fitted)",
                 "harmonic": "Harmonic (b = 1)"}
+MODEL_SHORT = {"exponential": "Exponential", "hyperbolic": "Hyperbolic", "harmonic": "Harmonic"}
+UNIT_CHOICES = (("metric", "Metric"), ("field", "Field"))
+BASIS_CHOICES = (("calendar", "Calendar day"), ("producing", "Producing day"))
 
 
 class ResultsRequest(FitRequest):
@@ -138,6 +141,12 @@ def results_html(result: dict, years_ahead: int | None, *, x_axis: str = "date",
     <p class="sp-muted">{meta}</p>
     {note}
   </div>
+  {chart_toolbar("fc-form",
+                 segmented("x_axis", "Along the bottom", (("date", "Date"), ("months", "Months on"), ("cumulative", "Cumulative")), x_axis, form="fc-form"),
+                 segmented("x_scale", "Bottom scale", SCALES_LINEAR_FIRST, x_scale, form="fc-form") if x_axis != "date" else "",
+                 segmented("y_scale", "Rate scale", SCALES_LOG_FIRST, y_scale, form="fc-form"),
+                 segmented("years_ahead", "Forecast shown", (("10", "10 years"), ("all", "To the limit")),
+                           "all" if years_ahead is None else "10", form="fc-form"))}
   <figure class="fc-figure">{decline_charts(result, years_ahead=years_ahead, x_axis=x_axis, x_scale=x_scale, y_scale=y_scale)}
     <figcaption class="sp-muted">{"Producing-day" if settings["basis"] == "producing" else "Calendar-day"} rate. {chart_caption(x_axis, x_scale, y_scale)}
       Shaded: the months used in the fit. {range_note}</figcaption></figure>
@@ -206,15 +215,13 @@ def _form(payload: ResultsRequest) -> str:
         monthly rows; a header row is fine. Up to 200 KB. The file is read in your browser,
         sent once for the fit, and never stored. Needs JavaScript.</p>
       <label class="fc-field"><span>File</span><input type="file" id="fc-file" accept=".csv,.txt,text/csv"></label>
-      <label class="fc-field"><span>Product</span><select name="product" id="fc-product">
-        {_options(payload.product, (("gas", "Gas"), ("oil", "Oil")))}</select></label>
+      {segmented("product", "Product", (("gas", "Gas"), ("oil", "Oil")), payload.product)}
       <button type="button" class="sp-button" id="fc-clear-upload" hidden>Back to the example wells</button>
     </details>
   </fieldset>
   <fieldset>
     <legend>Fit</legend>
-    <label class="fc-field"><span>Model</span><select name="model">
-      {_options(payload.model, MODEL_LABELS.items())}</select></label>
+    {segmented("model", "Model", MODEL_SHORT.items(), payload.model)}
     <label class="fc-check"><input type="checkbox" name="allow_high_b"{" checked" if payload.allow_high_b else ""}>
       <span>Allow b up to 2 (flagged)</span></label>
     <label class="fc-field"><span>Fit from (blank = peak month)</span>
@@ -227,37 +234,33 @@ def _form(payload: ResultsRequest) -> str:
              value="{payload.terminal_decline_pct:g}"></label>
     <label class="fc-field"><span>Economic limit, <span id="fc-limit-unit">rate per day</span> (blank = default)</span>
       <input type="number" name="economic_limit" id="fc-limit" min="0" step="any" value="{limit}"></label>
-    <label class="fc-field"><span>Units</span><select name="units" id="fc-units">
-      {_options(payload.units, (("metric", "Metric (e3m3, m3)"), ("field", "Field (Mcf, bbl)")))}</select></label>
-    <label class="fc-field"><span>Rate basis</span><select name="basis">
-      {_options(payload.basis, (("calendar", "Calendar day"), ("producing", "Producing day")))}</select></label>
+    {segmented("units", "Units", UNIT_CHOICES, payload.units)}
+    {segmented("basis", "Rate per", BASIS_CHOICES, payload.basis)}
   </fieldset>
-  {chart_fieldset(payload.x_axis, payload.x_scale, payload.y_scale,
-                  years_ahead="all" if payload.years_ahead is None else "10")}
   <button class="sp-button is-primary fc-submit" type="submit">Run the forecast</button>
 </form>"""
 
 
-def chart_fieldset(x_axis: str, x_scale: str, y_scale: str, *, years_ahead: str | None = None,
-                   x_choices=X_AXES) -> str:
-    """The chart view controls: what goes along the bottom, and linear or log scales."""
-    ahead = ("" if years_ahead is None else
-             f'<label class="fc-field"><span>Forecast shown</span><select name="years_ahead">'
-             f'{_options(years_ahead, (("10", "10 years ahead"), ("all", "To the economic limit")))}</select></label>')
-    return f"""
-  <fieldset>
-    <legend>Chart</legend>
-    <label class="fc-field"><span>Along the bottom</span><select name="x_axis">
-      {_options(x_axis, x_choices.items())}</select></label>
-    <div class="fc-pair">
-      <label class="fc-field"><span>Rate axis</span><select name="y_scale">
-        {_options(y_scale, (("log", "Log"), ("linear", "Linear")))}</select></label>
-      <label class="fc-field"><span>Bottom axis</span><select name="x_scale">
-        {_options(x_scale, (("linear", "Linear"), ("log", "Log")))}</select></label>
-    </div>
-    <p class="fc-hint sp-muted">A date axis is always linear; log applies to months and cumulative.</p>
-    {ahead}
-  </fieldset>"""
+def segmented(name: str, legend: str, choices, selected: str, *, form: str | None = None) -> str:
+    """A row of pill buttons (radio inputs) for a short choice. `form` ties the inputs to the
+    settings form when they sit elsewhere on the page, as the chart toolbars do."""
+    owner = f' form="{form}"' if form else ""
+    options = "".join(
+        f'<label><input type="radio" name="{name}" value="{escape(value, quote=True)}"{owner}'
+        f'{" checked" if value == selected else ""}><span>{escape(label)}</span></label>'
+        for value, label in choices)
+    return (f'<fieldset class="fc-seg"><legend>{escape(legend)}</legend>'
+            f'<div class="fc-seg-options">{options}</div></fieldset>')
+
+
+def chart_toolbar(form: str, *groups: str) -> str:
+    """The view controls that sit right above a chart. Without JavaScript, Apply submits them."""
+    return (f'<div class="fc-toolbar">{"".join(g for g in groups if g)}'
+            f'<button class="sp-button fc-apply" type="submit" form="{form}">Apply</button></div>')
+
+
+SCALES_LOG_FIRST = (("log", "Log"), ("linear", "Linear"))
+SCALES_LINEAR_FIRST = (("linear", "Linear"), ("log", "Log"))
 
 
 HOW_IT_WORKS = f"""

@@ -21,7 +21,9 @@
   let requestNumber = 0; // only the newest answer is shown
   let timer = null;
 
-  form.classList.add("is-live"); // CSS hides the submit button: changes apply on their own
+  // CSS hides the submit and Apply buttons: changes apply on their own.
+  form.classList.add("is-live");
+  panel.closest(".fc-page").classList.add("is-live");
 
   // Collect the form into the JSON body the server expects (app/forecast/api.py FitRequest).
   function settings() {
@@ -37,9 +39,11 @@
       fit_start: data.get("fit_start") || null,
       years_ahead: data.get("years_ahead") === "all" ? null : 10,
       // Chart view: what goes along the bottom, and linear or log scales.
-      x_axis: data.get("x_axis"),
-      x_scale: data.get("x_scale"),
-      y_scale: data.get("y_scale"),
+      // The chart toolbar sits in the result panel but belongs to this form (form="fc-form").
+      // "Bottom scale" is not shown for a date axis, so it can be missing.
+      x_axis: data.get("x_axis") || "date",
+      x_scale: data.get("x_scale") || "linear",
+      y_scale: data.get("y_scale") || "log",
     };
     if (uploadText !== null) {
       body.csv = uploadText;
@@ -114,6 +118,10 @@
     if (event.target === fileInput) return; // handled below
     if (name === "well_id" && uploadText !== null) stopUpload();
     schedule();
+  });
+  // The chart toolbar is re-drawn with every result, so listen on the panel around it.
+  panel.addEventListener("change", (event) => {
+    if (event.target.form === form) schedule();
   });
   form.addEventListener("input", (event) => {
     if (event.target.type === "number") schedule();

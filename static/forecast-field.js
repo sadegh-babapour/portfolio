@@ -2,7 +2,8 @@
 //
 // The page works without this script: the form submits with GET and the server renders the
 // result (app/pages/forecast_field.py). This script only
-//   1. fetches GET /forecast/field/results with the same settings and swaps in the HTML,
+//   1. fetches GET /forecast/field/results with the same settings (the form and the chart
+//      toolbars) and swaps in the HTML,
 //   2. keeps the address bar in step, so a link reproduces the same view,
 //   3. adds the "All" / "None" buttons and the count for the well checkboxes.
 // The server escapes everything in the returned HTML, so it can go straight into the page.
@@ -19,7 +20,9 @@
   let requestNumber = 0; // only the newest answer is shown
   let timer = null;
 
-  form.classList.add("is-live"); // CSS hides the submit button: changes apply on their own
+  // CSS hides the submit and Apply buttons: changes apply on their own.
+  form.classList.add("is-live");
+  panel.closest(".fc-page").classList.add("is-live");
 
   // The settings as query parameters. When every well is ticked the list is left out (the
   // server's default is "all wells"), which keeps shared links short.
@@ -67,6 +70,11 @@
     // A limit typed in one unit means nothing in another: fall back to the default.
     if (event.target.name === "units") limitInput.value = "";
     schedule();
+  });
+  // Each chart's toolbar sits in the result panel but belongs to this form (form="...");
+  // it is re-drawn with every result, so listen on the panel around it.
+  panel.addEventListener("change", (event) => {
+    if (event.target.form === form) schedule();
   });
   form.addEventListener("input", (event) => {
     if (event.target.type === "number") schedule();

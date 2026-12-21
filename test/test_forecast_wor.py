@@ -138,7 +138,7 @@ class WorApiTests(unittest.TestCase):
 
     def test_field_total_is_the_bundled_total(self):
         field = load_catalogue()["oil_fields"]["hay-river"]
-        result = api.run_wor(api.WorRequest())
+        result = api.run_wor(api.WorRequest(units="metric"))  # the bundled data is in m3
         oil = sum(v for _, v, _, _ in field.months)
         self.assertAlmostEqual(result["volumes"]["history"], oil, delta=1e-6 * oil)
         self.assertGreater(result["fit"]["b"], 0)
@@ -162,7 +162,7 @@ class WorApiTests(unittest.TestCase):
         self.assertEqual(chosen["settings"]["fit_start"], "2000-01")
 
     def test_field_units_scale_volumes_not_the_ratio(self):
-        metric = api.run_wor(api.WorRequest(field_id="birch"))
+        metric = api.run_wor(api.WorRequest(field_id="birch", units="metric"))
         field = api.run_wor(api.WorRequest(field_id="birch", units="field"))
         self.assertAlmostEqual(field["volumes"]["history"] / metric["volumes"]["history"], 6.28981, places=4)
         self.assertAlmostEqual(field["series"]["history"][-1][4], metric["series"]["history"][-1][4], places=4)

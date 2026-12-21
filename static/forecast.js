@@ -137,9 +137,18 @@
   fileInput.addEventListener("change", async () => {
     const file = fileInput.files[0];
     if (!file) return;
+    const refuse = (message) => {
+      panel.innerHTML = '<div class="fc-results"><p class="fc-error" role="alert">' + message + "</p></div>";
+      fileInput.value = "";
+    };
+    // The server checks the format line by line (app/forecast/data.py parse_upload); this only
+    // stops what can never pass, before it is read.
+    if (!/\.(csv|txt)$/i.test(file.name)) {
+      refuse("Only .csv or .txt files. From Excel, use Save As → CSV.");
+      return;
+    }
     if (file.size > 200000) {
-      panel.innerHTML = '<div class="fc-results"><p class="fc-error" role="alert">' +
-        "That file is over 200 KB. Send monthly rows, or fewer years.</p></div>";
+      refuse("That file is over 200 KB. Send monthly rows, or fewer years.");
       return;
     }
     uploadText = await file.text();

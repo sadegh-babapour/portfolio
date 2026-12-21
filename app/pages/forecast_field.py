@@ -224,7 +224,7 @@ def _form(payload: FieldPageRequest) -> str:
       <input type="number" name="terminal_decline_pct" min="0" max="99" step="0.5" value="{payload.terminal_decline_pct:g}"></label>
     <label class="fc-field"><span>Economic limit per well (blank = default)</span>
       <input type="number" name="economic_limit" id="fc-limit" min="0" step="any" value="{limit}" data-unit-bound></label>
-    {segmented("units", "Units", (("metric", "Metric (e3m3)"), ("field", "Field (Mcf)")), payload.units)}
+    {segmented("units", "Units", (("field", "Field (Mcf)"), ("metric", "Metric (e3m3)")), payload.units)}
     {segmented("basis", "Rate per", BASIS_CHOICES, payload.basis)}
   </fieldset>
   <fieldset>

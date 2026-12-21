@@ -65,16 +65,18 @@ class PageTests(unittest.TestCase):
         svg = wide_svg(html)
         self.assertIn('data-zoom="zoom"', svg)
         self.assertIn('class="fc-handle" data-input="fit_start"', svg)
+        self.assertIn('data-handle="fit_start" data-latest="', svg)
         self.assertIn("fit from 2015-02", svg)
         self.assertIn('name="zoom"', html)
         self.assertIn('class="fc-field fc-nojs"', html)  # the box stays for readers without JS
-        self.assertNotIn("data-zoom-reset", html)  # nothing to reset yet
-        self.assertNotIn("data-fit-reset", html)
+        self.assertIn('data-tools="fit zoom clean"', html)
+        self.assertRegex(html, r'data-clear="zoom" disabled>')  # nothing to zoom out of yet
+        self.assertRegex(html, r'data-clear="fit_start" disabled>')
 
     def test_single_well_zoomed_link(self):
         html = page.forecast_page(request("/forecast", b"well_id=29395-00&zoom=24200,24300,10,300&fit_start=2018-01")).body.decode()
-        self.assertIn('data-zoom-reset="zoom"', html)
-        self.assertIn('data-fit-reset="fit_start"', html)
+        self.assertRegex(html, r'data-clear="zoom">')
+        self.assertRegex(html, r'data-clear="fit_start">')
         self.assertIn('value="24200,24300,10,300"', html)
         self.assertRegex(wide_svg(html), r'data-y="number 1 1 2\.477')  # log10(10), log10(300)
 
@@ -87,17 +89,57 @@ class PageTests(unittest.TestCase):
         html = forecast_field.field_page(request("/forecast/field", b"zoom_type=0,60,10,500")).body.decode()
         self.assertIn('data-zoom="zoom_rollup"', html)
         self.assertIn('data-zoom="zoom_type"', html)
-        self.assertIn('data-zoom-reset="zoom_type"', html)
-        self.assertNotIn('data-zoom-reset="zoom_rollup"', html)
+        self.assertIn('data-clear="zoom_type">', html)
+        self.assertIn('data-clear="zoom_rollup" disabled>', html)
+        self.assertIn('data-tools="zoom"', html)  # no fit-start line, no cleaning here
+        self.assertNotIn('class="fc-tool"', html)  # one tool: no picker
 
     def test_water_page_handle_on_the_wor_chart(self):
         html = forecast_water.water_page(request("/forecast/water", b"fit_start=2016-01")).body.decode()
         self.assertIn('data-input="fit_start"', html)
         self.assertIn("fit from 2016-01", html)
-        self.assertIn('data-fit-reset="fit_start"', html)
+        self.assertIn('data-clear="fit_start">', html)
+        self.assertIn('data-tools="fit zoom"', html)
         self.assertIn('data-zoom="zoom_wor"', html)
         self.assertIn('data-zoom="zoom_rate"', html)
         self.assertIn('data-key="2016-01"', html)  # the handle snaps to these
+
+
+
+class LatestStartTests(unittest.TestCase):
+    """The line cannot go past the last start that still leaves enough months to fit, and a
+    start past it (a typed link) shows a way back rather than a dead end."""
+
+    def test_single_well_latest_start_fits(self):
+        from app.forecast.api import FitRequest, run_fit
+        result = run_fit(FitRequest(well_id="29395-00"))
+        latest = result["settings"]["latest_fit_start"]
+        refit = run_fit(FitRequest(well_id="29395-00", fit_start=latest))
+        self.assertEqual(refit["settings"]["fit_start"], latest)  # fits, with no error
+
+    def test_one_month_past_the_latest_fails_with_a_way_back(self):
+        from app.forecast.api import FitRequest, run_fit
+        from app.forecast.service import add_months
+        from datetime import date
+        latest = run_fit(FitRequest(well_id="29395-00"))["settings"]["latest_fit_start"]
+        year, month = map(int, latest.split("-"))
+        later = add_months(date(year, month, 1), 1).strftime("%Y-%m")
+        html = page.forecast_page(request("/forecast", f"well_id=29395-00&fit_start={later}".encode())).body.decode()
+        self.assertIn("need at least", html)
+        self.assertIn('data-clear="fit_start"', html)  # "Back to the default fit start"
+
+    def test_left_out_months_move_the_latest_start_back(self):
+        from app.forecast.api import FitRequest, run_fit
+        latest = run_fit(FitRequest(well_id="29395-00"))["settings"]["latest_fit_start"]
+        cleaned = run_fit(FitRequest(well_id="29395-00", exclude=f"{latest}..2099-12"))["settings"]["latest_fit_start"]
+        self.assertLess(cleaned, latest)
+
+    def test_water_latest_start_fits(self):
+        from app.forecast.api import WorRequest, run_wor
+        latest = run_wor(WorRequest())["settings"]["latest_fit_start"]
+        self.assertEqual(run_wor(WorRequest(fit_start=latest))["settings"]["fit_start"], latest)
+        html = forecast_water.water_page(request("/forecast/water", b"fit_start=2099-01")).body.decode()
+        self.assertIn('data-clear="fit_start"', html)
 
 
 if __name__ == "__main__":

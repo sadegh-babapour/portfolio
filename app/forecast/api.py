@@ -31,6 +31,7 @@ from app.forecast.data import (
 from app.forecast.field import SHUT_IN_MONTHS, WellRun, aligned_rates, field_forecast
 from app.forecast.service import (
     HORIZON_YEARS,
+    MIN_FIT_MONTHS,
     Month,
     add_months,
     days_in_month,
@@ -38,7 +39,7 @@ from app.forecast.service import (
     months_between,
     summary_numbers,
 )
-from app.forecast.wor import DEFAULT_WOR_LIMIT, METHODS_DISAGREE, FluidMonth, wor_forecast
+from app.forecast.wor import DEFAULT_WOR_LIMIT, METHODS_DISAGREE, MIN_FIT_POINTS, FluidMonth, wor_forecast
 
 # Default economic limits, in metric rate units (e3m3/d gas, m3/d oil).
 DEFAULT_LIMITS = {"gas": 3.0, "oil": 0.5}
@@ -264,6 +265,9 @@ def run_fit(payload: FitRequest) -> dict:
             "economic_limit": limit,
             "basis": payload.basis,
             "fit_start": result.fit_start.strftime("%Y-%m"),
+            # The latest start that still leaves enough months to fit (the chart's line stops there).
+            "latest_fit_start": _latest_start([m.month for m in history if m.rate > 0 and m.month not in exclude],
+                                              MIN_FIT_MONTHS),
             # Only months the well has; a link can't exclude what isn't there.
             "exclude": format_months(m.month for m in history if m.month in exclude),
         },
@@ -467,6 +471,11 @@ def wor_api(payload: WorRequest, request: Request):
     return run_wor(payload)
 
 
+def _latest_start(usable: list[date], needed: int) -> str | None:
+    """The latest fit start that leaves `needed` usable months: the needed-th from the end."""
+    return usable[-needed].strftime("%Y-%m") if len(usable) >= needed else None
+
+
 def run_wor(payload: WorRequest) -> dict:
     """WOR fit and forecast for an oil field's total, with a decline-curve forecast of the same
     oil over the same months alongside for comparison."""
@@ -524,6 +533,7 @@ def run_wor(payload: WorRequest) -> dict:
         "settings": {"wor_limit": payload.wor_limit, "oil_limit": oil_limit, "fit_start": result.fit_start.strftime("%Y-%m"),
                      "liquid_rate": result.liquid_rate, "liquid_from_history": payload.liquid_rate is None,
                      "fit_from_you": payload.fit_start is not None,
+                     "latest_fit_start": _latest_start([m.month for m in history if m.wor is not None], MIN_FIT_POINTS),
                      "effective_limit": result.effective_limit},
         "fit": None if fit is None else {"a": fit.a, "b": fit.b, "r2": fit.r2, "points": fit.points},
         "stop_reason": result.stop_reason,

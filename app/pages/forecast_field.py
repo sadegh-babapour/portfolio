@@ -22,7 +22,6 @@ from app.forecast.data import load_catalogue
 from app.forecast.plot import ZOOM_PATTERN, parse_zoom, render_both, zoomed
 from app.pages.forecast import (
     BASIS_CHOICES,
-    LIVE_CHART_HINT,
     MODEL_SHORT,
     SCALES_LINEAR_FIRST,
     SCALES_LOG_FIRST,
@@ -30,8 +29,8 @@ from app.pages.forecast import (
     _fmt,
     _options,
     _volume,
-    chart_actions_row,
     chart_toolbar,
+    chart_tools,
     page_tabs,
     segmented,
     zoom_fields,
@@ -62,9 +61,9 @@ class FieldPageRequest(FieldRequest):
 def _figure(plot, caption: str, zoom_name: str, zoom: str | None) -> str:
     if plot is None:
         return ""
-    actions = chart_actions_row(zoom_name, zoomed=parse_zoom(zoom) is not None)
-    return (f'{actions}<figure class="fc-figure">{render_both(zoomed(plot, zoom, zoom_name))}'
-            f'<figcaption class="sp-muted">{caption}{LIVE_CHART_HINT}</figcaption></figure>')
+    tools = chart_tools(zoom_name, zoomed=parse_zoom(zoom) is not None)
+    return (f'{tools}<figure class="fc-figure">{render_both(zoomed(plot, zoom, zoom_name))}'
+            f'<figcaption class="sp-muted">{caption}</figcaption></figure>')
 
 
 def results_html(result: dict, payload: FieldPageRequest) -> str:

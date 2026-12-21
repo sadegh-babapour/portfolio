@@ -10,7 +10,7 @@ Decline curves are read on several views, and each shows something different:
 """
 from __future__ import annotations
 
-from app.forecast.plot import Axis, Mark, Plot, Series, fmt_number, render_both, zoomed
+from app.forecast.plot import Axis, Handle, Mark, Plot, Series, fmt_number, render_both, zoomed
 
 X_AXES = {"date": "Date", "months": "Months on production", "cumulative": "Cumulative production"}
 SCALES = ("log", "linear")
@@ -89,7 +89,8 @@ def decline_plot(result: dict, *, years_ahead: int | None = 10, x_axis: str = "d
         if at is not None:
             marks.append(Mark("fc-switch", x=x_of(at), label="terminal decline"))
     # The fit start as a line the reader can drag (static/forecast-chart.js snaps it to a month).
-    handle = (shade[0], f"fit from {result['settings']['fit_start']}", "fit_start")
+    handle = Handle(shade[0], f"fit from {result['settings']['fit_start']}", "fit_start",
+                    latest=result["settings"].get("latest_fit_start"))
     return Plot(x=x, y=Axis("number", log=y_scale == "log", label=unit), series=series,
                 marks=marks, shade=shade, aria=_summary(result), handle=handle)
 
@@ -299,7 +300,8 @@ def wor_plot(result: dict, *, x_axis: str = "cumulative", y_axis: str = "wor") -
     return Plot(x=x, y=y, series=series, marks=marks, shade=shade,
                 aria=f"{result['field']['name']}: water-oil ratio against "
                      f"{'cumulative oil' if x_axis == 'cumulative' else 'date'}.",
-                handle=(shade[0], f"fit from {result['settings']['fit_start']}", "fit_start"))
+                handle=Handle(shade[0], f"fit from {result['settings']['fit_start']}", "fit_start",
+                              latest=result["settings"].get("latest_fit_start")))
 
 
 def wor_rate_plot(result: dict, *, x_axis: str = "date", y_scale: str = "log") -> Plot:

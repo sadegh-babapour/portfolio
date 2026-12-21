@@ -20,17 +20,16 @@ from app.forecast.data import load_catalogue
 from app.forecast.plot import ZOOM_PATTERN, parse_zoom, render_both, zoomed
 from app.forecast.wor import DEFAULT_WOR_LIMIT
 from app.pages.forecast import (
-    FIT_HINT,
-    LIVE_CHART_HINT,
     SCALES_LOG_FIRST,
     UNIT_CHOICES,
     _credit,
     _fmt,
     _options,
     _volume,
-    chart_actions_row,
     chart_toolbar,
+    chart_tools,
     page_tabs,
+    recovery_buttons,
     segmented,
     zoom_fields,
 )
@@ -53,10 +52,11 @@ class WaterPageRequest(WorRequest):
     zoom_rate: str | None = Field(default=None, max_length=120, pattern=ZOOM_PATTERN)
 
 
-def _figure(plot, caption: str, zoom_name: str, zoom: str | None, *, fit_reset: bool = False) -> str:
-    actions = chart_actions_row(zoom_name, zoomed=parse_zoom(zoom) is not None, fit_reset=fit_reset)
-    return (f'{actions}<figure class="fc-figure">{render_both(zoomed(plot, zoom, zoom_name))}'
-            f'<figcaption class="sp-muted">{caption}{LIVE_CHART_HINT}</figcaption></figure>')
+def _figure(plot, caption: str, zoom_name: str, zoom: str | None, *, fit_chosen: bool | None = None,
+            latest: str | None = None) -> str:
+    tools = chart_tools(zoom_name, zoomed=parse_zoom(zoom) is not None, fit_chosen=fit_chosen, latest=latest)
+    return (f'{tools}<figure class="fc-figure">{render_both(zoomed(plot, zoom, zoom_name))}'
+            f'<figcaption class="sp-muted">{caption}</figcaption></figure>')
 
 
 def _cut(wor: float) -> str:
@@ -90,8 +90,9 @@ def results_html(result: dict, payload: WaterPageRequest) -> str:
                    "The same months and line in another view. Log WOR against cumulative oil is where the "
                    "straight line shows.")
     wor_figure = wor_tools + _figure(wor_plot(result, x_axis=payload.wor_x, y_axis=payload.wor_y),
-                                     wor_caption + FIT_HINT, "zoom_wor", payload.zoom_wor,
-                                     fit_reset=payload.fit_start is not None)
+                                     wor_caption, "zoom_wor", payload.zoom_wor,
+                                     fit_chosen=payload.fit_start is not None,
+                                     latest=result["settings"].get("latest_fit_start"))
 
     rate_tools = chart_toolbar(
         FORM_ID,
@@ -165,8 +166,8 @@ def results_html(result: dict, payload: WaterPageRequest) -> str:
 </div>"""
 
 
-def _error_html(message: str) -> str:
-    return f'<div class="fc-results"><p class="fc-error" role="alert">{escape(message)}</p></div>'
+def _error_html(message: str, recover: str = "") -> str:
+    return f'<div class="fc-results"><p class="fc-error" role="alert">{escape(message)}</p>{recover}</div>'
 
 
 def _request_from_query(params) -> WaterPageRequest:
@@ -177,7 +178,7 @@ def _render(payload: WaterPageRequest) -> tuple[str, int]:
     try:
         return results_html(run_wor(payload), payload), 200
     except HTTPException as exc:
-        return _error_html(str(exc.detail)), exc.status_code
+        return _error_html(str(exc.detail), recovery_buttons(fit_start=bool(payload.fit_start))), exc.status_code
 
 
 def _form(payload: WaterPageRequest) -> str:

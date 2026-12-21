@@ -60,6 +60,16 @@ class Mark:
 
 
 @dataclass
+class Handle:
+    """A vertical line the reader drags to pick a month; the script writes the month into the
+    form field `name`. It snaps to the chart's points (their data-key months) up to `latest`."""
+    x: float
+    label: str
+    name: str
+    latest: str | None = None  # the last month it may reach (YYYY-MM); None = any
+
+
+@dataclass
 class Plot:
     x: Axis
     y: Axis
@@ -68,7 +78,7 @@ class Plot:
     shade: tuple[float, float] | None = None  # an x range to shade (the fit window)
     aria: str = ""
     zoom_name: str | None = None  # the form field holding this chart's zoom; None = no zoom
-    handle: tuple[float, str, str] | None = None  # (x, label, form field): a draggable month line
+    handle: Handle | None = None  # a draggable month line (the fit start)
 
 
 _clip_ids = itertools.count(1)
@@ -265,6 +275,10 @@ def render(plot: Plot, *, size=WIDE, cls: str = "") -> str:
         data = (f' data-frame="{left} {top} {plot_w} {plot_h}"'
                 f' data-x="{plot.x.kind} {int(plot.x.log)} {sx.lo:.10g} {sx.hi:.10g}"'
                 f' data-y="{plot.y.kind} {int(plot.y.log)} {sy.lo:.10g} {sy.hi:.10g}"')
+        if plot.handle:  # the script can draw the line even when a zoom has hidden it
+            data += f' data-handle="{escape(plot.handle.name, quote=True)}"'
+            if plot.handle.latest:
+                data += f' data-latest="{escape(plot.handle.latest, quote=True)}"'
         if plot.zoom_name:
             data += f' data-zoom="{escape(plot.zoom_name, quote=True)}"'
             if plot.x.fixed:
@@ -349,13 +363,12 @@ def render(plot: Plot, *, size=WIDE, cls: str = "") -> str:
                 parts.append(f'<circle class="{s.cls}" cx="{sx(x):.1f}" cy="{sy(y):.1f}" r="2.6"{key}>{title}</circle>')
 
     parts.append("</g>")
-    if plot.handle and sx.visible(plot.handle[0]) and sx.lo <= _axis_value(plot.x, plot.handle[0]) <= sx.hi:
-        hx, label, name = plot.handle
+    if plot.handle and sx.visible(plot.handle.x) and sx.lo <= _axis_value(plot.x, plot.handle.x) <= sx.hi:
+        hx, label, name = plot.handle.x, plot.handle.label, plot.handle.name
         xx = sx(hx)
         text_w = _label_width(label)
         tx, anchor = (xx + 6, "start") if xx + 6 + text_w <= left + plot_w else (xx - 6, "end")
         parts.append(f'<g class="fc-handle" data-input="{escape(name, quote=True)}">'
-                     f'<line class="fc-handle-hit" x1="{xx:.1f}" x2="{xx:.1f}" y1="{top}" y2="{top + plot_h}"/>'
                      f'<line class="fc-handle-line" x1="{xx:.1f}" x2="{xx:.1f}" y1="{top}" y2="{top + plot_h}"/>'
                      f'<text class="fc-tick fc-handle-label" x="{tx:.1f}" y="{top + plot_h - 8}" '
                      f'text-anchor="{anchor}">{escape(label)}</text></g>')

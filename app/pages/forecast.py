@@ -22,6 +22,7 @@ from app.forecast.api import (
 )
 from app.forecast.chart import X_AXES, decline_charts
 from app.forecast.data import load_catalogue
+from app.forecast.plot import ZOOM_PATTERN, parse_zoom
 from app.pages.static_site import STATIC_DIR, render_page, versioned_static
 
 DESCRIPTION = (
@@ -42,6 +43,7 @@ class ResultsRequest(FitRequest):
     x_axis: str = Field(default="date", pattern="^(date|months|cumulative)$")
     x_scale: str = Field(default="linear", pattern="^(linear|log)$")
     y_scale: str = Field(default="log", pattern="^(linear|log)$")
+    zoom: str | None = Field(default=None, max_length=120, pattern=ZOOM_PATTERN)  # "x0,x1,y0,y1"
 
 
 def page_tabs(current: str) -> str:
@@ -83,7 +85,8 @@ def chart_caption(x_axis: str, x_scale: str, y_scale: str) -> str:
 
 
 def results_html(result: dict, years_ahead: int | None, *, x_axis: str = "date",
-                 x_scale: str = "linear", y_scale: str = "log") -> str:
+                 x_scale: str = "linear", y_scale: str = "log", zoom: str | None = None,
+                 fit_chosen: bool = False) -> str:
     """The result panel: chart, volumes, fit parameters, model comparison, warnings."""
     well = result["well"]
     units = result["units"]
@@ -149,10 +152,10 @@ def results_html(result: dict, years_ahead: int | None, *, x_axis: str = "date",
                  segmented("y_scale", "Rate scale", SCALES_LOG_FIRST, y_scale, form="fc-form"),
                  segmented("years_ahead", "Forecast shown", (("10", "10 years"), ("all", "To the limit")),
                            "all" if years_ahead is None else "10", form="fc-form"))}
-  {CLEAN_CONTROLS}
-  <figure class="fc-figure">{decline_charts(result, years_ahead=years_ahead, x_axis=x_axis, x_scale=x_scale, y_scale=y_scale)}
+  {clean_controls(chart_actions("zoom", zoomed=parse_zoom(zoom) is not None, fit_reset=fit_chosen))}
+  <figure class="fc-figure">{decline_charts(result, years_ahead=years_ahead, x_axis=x_axis, x_scale=x_scale, y_scale=y_scale, zoom=zoom)}
     <figcaption class="sp-muted">{"Producing-day" if settings["basis"] == "producing" else "Calendar-day"} rate. {chart_caption(x_axis, x_scale, y_scale)}
-      Shaded: the months used in the fit. {range_note}</figcaption></figure>
+      Shaded: the months used in the fit. {range_note}{FIT_HINT}{LIVE_CHART_HINT}</figcaption></figure>
   <p class="fc-clean-hint" id="fc-clean-hint" hidden>Drag a loop around points to leave them out of
     the fit (a loop round points already left out brings them back); tap a point to switch just
     that one. Then press Done. Escape cancels.</p>
@@ -171,12 +174,43 @@ def results_html(result: dict, years_ahead: int | None, *, x_axis: str = "date",
 # row has a fixed layout (the hint goes below the chart), so the chart never moves while you
 # draw on it. Needs JavaScript, so CSS hides it until the script marks the page live; without
 # it, the form's "Months left out" box does the same job.
-CLEAN_CONTROLS = (
-    '<div class="fc-clean" role="group" aria-label="Clean the data">'
-    '<button type="button" class="sp-button fc-clean-main" id="fc-clean" aria-pressed="false">Clean data</button>'
-    '<button type="button" class="sp-button" id="fc-clean-undo" hidden>Undo</button>'
-    '<button type="button" class="sp-button" id="fc-clean-reset" hidden>Original data</button>'
-    "</div>")
+def clean_controls(extra: str = "") -> str:
+    return ('<div class="fc-clean" role="group" aria-label="Clean the data">'
+            '<button type="button" class="sp-button fc-clean-main" id="fc-clean" aria-pressed="false">Clean data</button>'
+            '<button type="button" class="sp-button" id="fc-clean-undo" hidden>Undo</button>'
+            '<button type="button" class="sp-button" id="fc-clean-reset" hidden>Original data</button>'
+            f"{extra}</div>")
+
+
+# Zoom and the draggable fit start (static/forecast-chart.js, all three pages). Each zoomable
+# chart has a hidden form field (zoom, zoom_rollup, ...) holding "x0,x1,y0,y1", so a link keeps
+# the zoom. The buttons to undo either appear only when there is something to undo; they come
+# with a redraw, so nothing moves under the pointer.
+LIVE_CHART_HINT = ('<span class="fc-live-only fc-zoom-hint"> Drag across the chart to zoom in, double-click to zoom '
+                   "out.</span>")
+FIT_HINT = '<span class="fc-live-only"> Drag the “fit from” line to move the fit start.</span>'
+
+
+def chart_actions(zoom_name: str, *, zoomed: bool, fit_reset: bool = False) -> str:
+    buttons = ""
+    if zoomed:
+        buttons += (f'<button type="button" class="sp-button fc-live-button" '
+                    f'data-zoom-reset="{escape(zoom_name, quote=True)}">Reset zoom</button>')
+    if fit_reset:
+        buttons += ('<button type="button" class="sp-button fc-live-button" data-fit-reset="fit_start">'
+                    "Default fit start</button>")
+    return buttons
+
+
+def chart_actions_row(zoom_name: str, *, zoomed: bool, fit_reset: bool = False) -> str:
+    buttons = chart_actions(zoom_name, zoomed=zoomed, fit_reset=fit_reset)
+    return f'<div class="fc-chart-actions">{buttons}</div>' if buttons else ""
+
+
+def zoom_fields(**values) -> str:
+    """Hidden form fields for the charts' zoom ranges."""
+    return "".join(f'<input type="hidden" name="{name}" value="{escape(value or "", quote=True)}">'
+                   for name, value in values.items())
 
 
 def _error_html(message: str) -> str:
@@ -198,7 +232,8 @@ def _request_from_query(params) -> ResultsRequest:
 def _render(payload: ResultsRequest) -> tuple[str, int]:
     try:
         return results_html(run_fit(payload), payload.years_ahead, x_axis=payload.x_axis,
-                            x_scale=payload.x_scale, y_scale=payload.y_scale), 200
+                            x_scale=payload.x_scale, y_scale=payload.y_scale, zoom=payload.zoom,
+                            fit_chosen=payload.fit_start is not None), 200
     except HTTPException as exc:
         return _error_html(str(exc.detail)), exc.status_code
 
@@ -239,8 +274,9 @@ def _form(payload: ResultsRequest) -> str:
     {segmented("model", "Model", MODEL_SHORT.items(), payload.model)}
     <label class="fc-check"><input type="checkbox" name="allow_high_b"{" checked" if payload.allow_high_b else ""}>
       <span>Allow b up to 2 (flagged)</span></label>
-    <label class="fc-field"><span>Fit from (blank = peak month)</span>
+    <label class="fc-field fc-nojs"><span>Fit from (blank = peak month)</span>
       <input type="month" name="fit_start" value="{escape(payload.fit_start or "", quote=True)}"></label>
+    {zoom_fields(zoom=payload.zoom)}
     <label class="fc-field"><span>Months left out of the fit (e.g. 2015-03, 2016-01..2016-06; or use “Clean data” by the chart)</span>
       <input type="text" name="exclude" id="fc-exclude" autocomplete="off" spellcheck="false"
              value="{escape(payload.exclude or "", quote=True)}"></label>
@@ -340,6 +376,7 @@ def forecast_page(request: Request):
         panel, _ = _render(payload)
         panel = _error_html("Some settings were not valid, so the defaults are shown.") + panel
     script = versioned_static(STATIC_DIR / "forecast.js")
+    chart_script = versioned_static(STATIC_DIR / "forecast-chart.js")
     body = f"""
 <div class="sp-wrap sp-page fc-page">
   <p class="sp-eyebrow">Production forecasting</p>
@@ -355,7 +392,8 @@ def forecast_page(request: Request):
   {HOW_IT_WORKS}
   {_credit()}
 </div>
-<script src="{script}" defer></script>"""
+<script src="{script}" defer></script>
+<script src="{chart_script}" defer></script>"""
     # Always 200: a bad setting shows as a message in the panel, not as a broken page.
     return render_page(request, title="Production forecast", description=DESCRIPTION, body=body)
 

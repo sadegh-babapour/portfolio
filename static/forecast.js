@@ -39,6 +39,7 @@
       basis: data.get("basis"),
       fit_start: data.get("fit_start") || null,
       exclude: data.get("exclude") || null,
+      zoom: data.get("zoom") || null, // static/forecast-chart.js keeps this one up to date
       years_ahead: data.get("years_ahead") === "all" ? null : 10,
       // Chart view: what goes along the bottom, and linear or log scales.
       // The chart toolbar sits in the result panel but belongs to this form (form="fc-form").

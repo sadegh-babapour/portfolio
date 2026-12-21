@@ -9,10 +9,16 @@ Three kinds of x axis:
 - "month": x is a month index (year * 12 + month - 1, plus 0.5 for mid-month); ticks are years.
 - "number": any positive or zero number (months on production, cumulative volume), linear or log.
 Log axes leave out points at or below zero, which have no place on them.
+
+Zoom and the fit-start handle (static/forecast-chart.js): a chart that names a zoom field gets
+its frame and axis ranges as data attributes, so the browser can turn a dragged box into data
+values; the server then redraws with those exact ranges (Axis.fixed) and clips to the frame.
+A handle is a vertical line the reader drags to pick a month (the fit start).
 """
 from __future__ import annotations
 
 import math
+import itertools
 from dataclasses import dataclass, field
 from html import escape
 
@@ -31,6 +37,7 @@ class Axis:
     label: str = ""  # unit or name, written at the end of the axis
     lo: float | None = None  # fixed range; None = from the data
     hi: float | None = None
+    fixed: bool = False  # use lo/hi exactly (a zoom), without rounding to nice steps or decades
 
 
 @dataclass
@@ -60,6 +67,41 @@ class Plot:
     marks: list[Mark] = field(default_factory=list)
     shade: tuple[float, float] | None = None  # an x range to shade (the fit window)
     aria: str = ""
+    zoom_name: str | None = None  # the form field holding this chart's zoom; None = no zoom
+    handle: tuple[float, str, str] | None = None  # (x, label, form field): a draggable month line
+
+
+_clip_ids = itertools.count(1)
+ZOOM_PATTERN = r"^-?[0-9.eE+-]{1,24}(,-?[0-9.eE+-]{1,24}){3}$"
+
+
+def parse_zoom(text: str | None) -> tuple[float, float, float, float] | None:
+    """'x0,x1,y0,y1' in data units (log axes in plain values) -> the four numbers, or None when
+    missing or unusable (then the chart simply is not zoomed)."""
+    if not text:
+        return None
+    try:
+        x0, x1, y0, y1 = (float(v) for v in text.split(","))
+    except ValueError:
+        return None
+    if not all(math.isfinite(v) for v in (x0, x1, y0, y1)) or x1 <= x0 or y1 <= y0:
+        return None
+    return x0, x1, y0, y1
+
+
+def zoomed(plot: Plot, text: str | None, name: str) -> Plot:
+    """Name the chart's zoom field and, when a zoom is set, fix both axes to it. A zoom that
+    makes no sense on the current axes (a log range below zero) is ignored."""
+    plot.zoom_name = name
+    zoom = parse_zoom(text)
+    if zoom is None:
+        return plot
+    x0, x1, y0, y1 = zoom
+    if (plot.x.log and x0 <= 0) or (plot.y.log and y0 <= 0):
+        return plot
+    plot.x.lo, plot.x.hi, plot.x.fixed = x0, x1, True
+    plot.y.lo, plot.y.hi, plot.y.fixed = y0, y1, True
+    return plot
 
 
 def fmt_number(value: float) -> str:
@@ -97,7 +139,11 @@ class _Scale:
 
     def __init__(self, axis: Axis, values: list[float], start_px: float, end_px: float):
         self.axis, self.start_px, self.end_px = axis, start_px, end_px
-        if axis.log:
+        if axis.fixed and axis.lo is not None and axis.hi is not None:
+            # A zoom: exactly the range asked for (log scales in decades, as below).
+            self.lo = math.log10(axis.lo) if axis.log else axis.lo
+            self.hi = math.log10(axis.hi) if axis.log else axis.hi
+        elif axis.log:
             positive = [v for v in values if v > 0]
             top = axis.hi or (max(positive) if positive else 10.0)
             bottom = axis.lo or (min(positive) if positive else top / 10)
@@ -134,13 +180,22 @@ class _Scale:
         if self.axis.kind == "month":
             first, last = int(self.lo // 12) + 1, int(self.hi // 12)
             year_px = 12 * length_px / (self.hi - self.lo)
+            if 4 * year_px >= 4 * MIN_LABEL_GAP * 1.6 and self.hi - self.lo <= 48:
+                # Zoomed in to a few years: label months (every 1, 2, 3 or 6) as 2024-04.
+                month_px = year_px / 12
+                every = next(s for s in (1, 2, 3, 6) if s * month_px >= MIN_LABEL_GAP * 1.4 or s == 6)
+                start = int(math.ceil(self.lo))
+                return [(m, f"{m // 12}-{m % 12 + 1:02d}", "minor")
+                        for m in range(start, int(self.hi) + 1) if m % every == 0]
             every = next(s for s in (1, 2, 5, 10, 20) if s * year_px >= MIN_LABEL_GAP or s == 20)
             return [(year * 12, str(year), "minor") for year in range(first, last + 1) if year % every == 0]
         if self.axis.log:
             decades = self.hi - self.lo
             labelled = (1, 2, 5) if decades * 3 * MIN_LABEL_GAP <= length_px * 1.6 else (1,)
+            if decades < 0.7:  # zoomed into part of a decade: label every step
+                labelled = tuple(range(1, 10))
             out = []
-            for decade in range(self.lo, self.hi + 1):
+            for decade in range(math.floor(self.lo), math.ceil(self.hi) + 1):
                 for step in range(1, 10):
                     value = step * 10 ** decade
                     if not 10 ** self.lo * (1 - 1e-9) <= value <= 10 ** self.hi * (1 + 1e-9):
@@ -204,8 +259,21 @@ def render(plot: Plot, *, size=WIDE, cls: str = "") -> str:
     sx = _Scale(plot.x, xs, left, left + plot_w)
     sy = _Scale(plot.y, ys, top + plot_h, top)  # y grows upwards
 
+    data = ""
+    if plot.zoom_name or plot.handle:
+        # What static/forecast-chart.js needs to turn a position into a data value.
+        data = (f' data-frame="{left} {top} {plot_w} {plot_h}"'
+                f' data-x="{plot.x.kind} {int(plot.x.log)} {sx.lo:.10g} {sx.hi:.10g}"'
+                f' data-y="{plot.y.kind} {int(plot.y.log)} {sy.lo:.10g} {sy.hi:.10g}"')
+        if plot.zoom_name:
+            data += f' data-zoom="{escape(plot.zoom_name, quote=True)}"'
+            if plot.x.fixed:
+                data += ' data-zoomed="1"'
+    clip = f"fc-clip-{next(_clip_ids)}"
     parts = [f'<svg class="fc-chart {cls}" viewBox="0 0 {width} {height}" role="img" '
-             f'aria-label="{escape(plot.aria, quote=True)}" xmlns="http://www.w3.org/2000/svg">']
+             f'aria-label="{escape(plot.aria, quote=True)}" xmlns="http://www.w3.org/2000/svg"{data}>'
+             f'<defs><clipPath id="{clip}"><rect x="{left}" y="{top}" width="{plot_w}" height="{plot_h}"/>'
+             '</clipPath></defs>']
     if plot.shade:
         x0, x1 = sx(plot.shade[0]), sx(plot.shade[1])
         parts.append(f'<rect class="fc-window" x="{x0:.1f}" y="{top}" width="{max(x1 - x0, 0):.1f}" height="{plot_h}"/>')
@@ -232,6 +300,7 @@ def render(plot: Plot, *, size=WIDE, cls: str = "") -> str:
         parts.append(f'<text class="fc-tick fc-unit" x="{left + plot_w}" y="{height - 4}" '
                      f'text-anchor="end">{escape(plot.x.label)}</text>')
 
+    parts.append(f'<g clip-path="url(#{clip})">')  # a zoom leaves data outside the frame
     for mark in plot.marks:
         if mark.y is not None and sy.visible(mark.y):
             yy = sy(mark.y)
@@ -278,6 +347,18 @@ def render(plot: Plot, *, size=WIDE, cls: str = "") -> str:
                 title = f"<title>{escape(s.titles[i])}</title>" if s.titles else ""
                 key = f' data-key="{escape(s.keys[i], quote=True)}"' if s.keys else ""
                 parts.append(f'<circle class="{s.cls}" cx="{sx(x):.1f}" cy="{sy(y):.1f}" r="2.6"{key}>{title}</circle>')
+
+    parts.append("</g>")
+    if plot.handle and sx.visible(plot.handle[0]) and sx.lo <= _axis_value(plot.x, plot.handle[0]) <= sx.hi:
+        hx, label, name = plot.handle
+        xx = sx(hx)
+        text_w = _label_width(label)
+        tx, anchor = (xx + 6, "start") if xx + 6 + text_w <= left + plot_w else (xx - 6, "end")
+        parts.append(f'<g class="fc-handle" data-input="{escape(name, quote=True)}">'
+                     f'<line class="fc-handle-hit" x1="{xx:.1f}" x2="{xx:.1f}" y1="{top}" y2="{top + plot_h}"/>'
+                     f'<line class="fc-handle-line" x1="{xx:.1f}" x2="{xx:.1f}" y1="{top}" y2="{top + plot_h}"/>'
+                     f'<text class="fc-tick fc-handle-label" x="{tx:.1f}" y="{top + plot_h - 8}" '
+                     f'text-anchor="{anchor}">{escape(label)}</text></g>')
 
     # Legend, above the plot, after the y-axis label (wrapped onto rows when needed).
     for s, lx, row in legend:

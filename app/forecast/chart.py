@@ -10,7 +10,7 @@ Decline curves are read on several views, and each shows something different:
 """
 from __future__ import annotations
 
-from app.forecast.plot import Axis, Mark, Plot, Series, fmt_number, render_both
+from app.forecast.plot import Axis, Mark, Plot, Series, fmt_number, render_both, zoomed
 
 X_AXES = {"date": "Date", "months": "Months on production", "cumulative": "Cumulative production"}
 SCALES = ("log", "linear")
@@ -22,9 +22,9 @@ def month_index(text: str) -> int:
 
 
 def decline_charts(result: dict, *, years_ahead: int | None = 10, x_axis: str = "date",
-                   x_scale: str = "linear", y_scale: str = "log") -> str:
-    return render_both(decline_plot(result, years_ahead=years_ahead, x_axis=x_axis,
-                                    x_scale=x_scale, y_scale=y_scale))
+                   x_scale: str = "linear", y_scale: str = "log", zoom: str | None = None) -> str:
+    return render_both(zoomed(decline_plot(result, years_ahead=years_ahead, x_axis=x_axis,
+                                           x_scale=x_scale, y_scale=y_scale), zoom, "zoom"))
 
 
 def decline_plot(result: dict, *, years_ahead: int | None = 10, x_axis: str = "date",
@@ -88,8 +88,10 @@ def decline_plot(result: dict, *, years_ahead: int | None = 10, x_axis: str = "d
         at = next((p for p in fitted + list(forecast) if p[0] == switch), None)
         if at is not None:
             marks.append(Mark("fc-switch", x=x_of(at), label="terminal decline"))
+    # The fit start as a line the reader can drag (static/forecast-chart.js snaps it to a month).
+    handle = (shade[0], f"fit from {result['settings']['fit_start']}", "fit_start")
     return Plot(x=x, y=Axis("number", log=y_scale == "log", label=unit), series=series,
-                marks=marks, shade=shade, aria=_summary(result))
+                marks=marks, shade=shade, aria=_summary(result), handle=handle)
 
 
 def _months(text: str) -> set[str]:
@@ -271,9 +273,10 @@ def wor_plot(result: dict, *, x_axis: str = "cumulative", y_axis: str = "wor") -
     outside = [r for r in shown if month_index(r[0]) < fit_start]
     series = [
         Series("points", "fc-point is-outside", [(x_of(r), y_of(r[4])) for r in outside],
-               titles=[f"{r[0]}: WOR {r[4]:.2f}" for r in outside]),
+               titles=[f"{r[0]}: WOR {r[4]:.2f}" for r in outside], keys=[r[0] for r in outside]),
         Series("points", "fc-point", [(x_of(r), y_of(r[4])) for r in inside], label="history",
-               titles=[f"{r[0]}: WOR {r[4]:.2f} ({100 * r[4] / (1 + r[4]):.1f} % water)" for r in inside]),
+               titles=[f"{r[0]}: WOR {r[4]:.2f} ({100 * r[4] / (1 + r[4]):.1f} % water)" for r in inside],
+               keys=[r[0] for r in inside]),
     ]
     if fit and fit["b"] > 0:
         line = [(x_of(r), y_of(10 ** (fit["a"] + fit["b"] * r[3]))) for r in history if month_index(r[0]) >= fit_start]
@@ -295,7 +298,8 @@ def wor_plot(result: dict, *, x_axis: str = "cumulative", y_axis: str = "wor") -
     y = Axis("number", label="water cut, %", lo=0, hi=100) if cut else Axis("number", log=True, label="WOR")
     return Plot(x=x, y=y, series=series, marks=marks, shade=shade,
                 aria=f"{result['field']['name']}: water-oil ratio against "
-                     f"{'cumulative oil' if x_axis == 'cumulative' else 'date'}.")
+                     f"{'cumulative oil' if x_axis == 'cumulative' else 'date'}.",
+                handle=(shade[0], f"fit from {result['settings']['fit_start']}", "fit_start"))
 
 
 def wor_rate_plot(result: dict, *, x_axis: str = "date", y_scale: str = "log") -> Plot:

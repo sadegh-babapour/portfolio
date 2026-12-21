@@ -19,9 +19,10 @@ from pydantic import Field, ValidationError
 from app.forecast.api import DEFAULT_FIELD, FieldRequest, check_rate, run_field
 from app.forecast.chart import rollup_plot, type_curve_plot, vintage_class_of
 from app.forecast.data import load_catalogue
-from app.forecast.plot import render_both
+from app.forecast.plot import ZOOM_PATTERN, parse_zoom, render_both, zoomed
 from app.pages.forecast import (
     BASIS_CHOICES,
+    LIVE_CHART_HINT,
     MODEL_SHORT,
     SCALES_LINEAR_FIRST,
     SCALES_LOG_FIRST,
@@ -29,9 +30,11 @@ from app.pages.forecast import (
     _fmt,
     _options,
     _volume,
+    chart_actions_row,
     chart_toolbar,
     page_tabs,
     segmented,
+    zoom_fields,
 )
 from app.pages.static_site import STATIC_DIR, render_page, versioned_static
 
@@ -52,12 +55,16 @@ class FieldPageRequest(FieldRequest):
     type_x: str = Field(default="months", pattern="^(months|cumulative)$")
     type_x_scale: str = Field(default="linear", pattern="^(linear|log)$")
     type_y: str = Field(default="log", pattern="^(linear|log)$")
+    zoom_rollup: str | None = Field(default=None, max_length=120, pattern=ZOOM_PATTERN)
+    zoom_type: str | None = Field(default=None, max_length=120, pattern=ZOOM_PATTERN)
 
 
-def _figure(plot, caption: str) -> str:
+def _figure(plot, caption: str, zoom_name: str, zoom: str | None) -> str:
     if plot is None:
         return ""
-    return f'<figure class="fc-figure">{render_both(plot)}<figcaption class="sp-muted">{caption}</figcaption></figure>'
+    actions = chart_actions_row(zoom_name, zoomed=parse_zoom(zoom) is not None)
+    return (f'{actions}<figure class="fc-figure">{render_both(zoomed(plot, zoom, zoom_name))}'
+            f'<figcaption class="sp-muted">{caption}{LIVE_CHART_HINT}</figcaption></figure>')
 
 
 def results_html(result: dict, payload: FieldPageRequest) -> str:
@@ -92,7 +99,8 @@ def results_html(result: dict, payload: FieldPageRequest) -> str:
                   "all" if payload.years_ahead is None else "10", form=FORM_ID))
     rollup = rollup_tools + _figure(
         rollup_plot(result, years_ahead=payload.years_ahead, x_axis=payload.rollup_x,
-                    x_scale=payload.rollup_x_scale, y_scale=payload.rollup_y), rollup_caption)
+                    x_scale=payload.rollup_x_scale, y_scale=payload.rollup_y), rollup_caption,
+        "zoom_rollup", payload.zoom_rollup)
 
     type_section = ""
     if tc is not None:
@@ -109,7 +117,8 @@ def results_html(result: dict, payload: FieldPageRequest) -> str:
             segmented("type_y", "Rate scale", SCALES_LOG_FIRST, payload.type_y, form=FORM_ID))
         figure = type_tools + _figure(
             type_curve_plot(result, years_ahead=payload.years_ahead, x_axis=payload.type_x,
-                            x_scale=payload.type_x_scale, y_scale=payload.type_y), type_caption)
+                            x_scale=payload.type_x_scale, y_scale=payload.type_y), type_caption,
+            "zoom_type", payload.zoom_type)
         fit = tc["fit"]
         rate_unit = "× peak" if settings["normalize"] else units["rate"]
         rows = []
@@ -201,6 +210,7 @@ def _form(payload: FieldPageRequest) -> str:
     limit = "" if payload.economic_limit is None else f"{payload.economic_limit:g}"
     return f"""
 <form class="fc-form" id="{FORM_ID}" method="get" action="/forecast/field#results" data-results="/forecast/field/results">
+  {zoom_fields(zoom_rollup=payload.zoom_rollup, zoom_type=payload.zoom_type)}
   <fieldset>
     <legend>Field</legend>
     <label class="fc-field"><span>Gas field (BC, public; every well in it)</span>
@@ -272,6 +282,7 @@ def field_page(request: Request):
         panel, _ = _render(payload)
         panel = _error_html("Some settings were not valid, so the defaults are shown.") + panel
     script = versioned_static(STATIC_DIR / "forecast-live.js")
+    chart_script = versioned_static(STATIC_DIR / "forecast-chart.js")
     body = f"""
 <div class="sp-wrap sp-page fc-page">
   <p class="sp-eyebrow">Production forecasting</p>
@@ -288,7 +299,8 @@ def field_page(request: Request):
   {HOW_IT_WORKS}
   {_credit()}
 </div>
-<script src="{script}" defer></script>"""
+<script src="{script}" defer></script>
+<script src="{chart_script}" defer></script>"""
     return render_page(request, title="Field forecast", description=DESCRIPTION, body=body)
 
 

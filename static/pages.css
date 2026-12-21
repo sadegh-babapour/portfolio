@@ -301,3 +301,23 @@ html[data-theme="dark"] .fc-v7 { --fc-v: #9887ef; } html[data-theme="dark"] .fc-
 .fc-chart .fc-lasso { fill: rgba(37, 125, 224, 0.12); stroke: var(--bq-blue); stroke-width: 1.2; stroke-dasharray: 4 3; }
 .fc-page.is-cleaning .fc-chart .fc-point.is-excluded:not(.is-picked) { fill: var(--bq-blue); stroke: none; opacity: 0.75; }
 .fc-chart .fc-point.is-picked { fill: none; stroke: var(--bq-ink); stroke-width: 1.4; opacity: 1; }
+/* Zoom and the draggable fit start (static/forecast-chart.js). Hidden without JavaScript,
+   where the form's own fields do the same jobs. */
+.fc-form.is-live .fc-nojs { display: none; }
+.fc-live-only, .fc-live-button { display: none; }
+.fc-page.is-live .fc-live-only { display: inline; }
+.fc-page.is-live .fc-live-button { display: inline-flex; }
+.fc-chart-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.4rem; margin: 0.1rem 0 0.4rem; }
+.fc-chart-actions .sp-button, .fc-clean .fc-live-button { min-height: 36px; padding: 0.3rem 0.8rem; background: var(--bq-panel); font-size: 0.85rem; white-space: nowrap; cursor: pointer; }
+.fc-clean :not(.fc-live-button) + .fc-live-button { margin-left: auto; }
+.fc-page.is-live .fc-chart[data-zoom] { cursor: zoom-in; }
+.fc-page.is-live .fc-chart[data-frame] { touch-action: pan-y; }
+.fc-chart .fc-zoom-box { fill: rgba(31, 111, 235, 0.12); stroke: var(--bq-blue); stroke-width: 1; stroke-dasharray: 4 3; }
+.fc-chart .fc-handle-line { stroke: var(--bq-blue); stroke-width: 2; stroke-dasharray: 6 4; pointer-events: none; }
+.fc-chart .fc-handle-hit { stroke: transparent; stroke-width: 16; pointer-events: none; }
+.fc-chart .fc-handle-label { fill: var(--bq-blue); font-weight: 600; pointer-events: none; }
+.fc-page.is-live .fc-chart .fc-handle-hit { pointer-events: stroke; cursor: ew-resize; }
+.fc-page.is-cleaning .fc-chart .fc-handle-hit { pointer-events: none; }
+.fc-chart .fc-handle.is-dragging .fc-handle-line { stroke-dasharray: none; }
+/* On touch screens a drag scrolls the page, so the charts do not zoom there: no zoom hint. */
+@media (pointer: coarse) { .fc-page.is-live .fc-zoom-hint { display: none; } }

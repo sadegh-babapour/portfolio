@@ -17,18 +17,22 @@ from pydantic import Field, ValidationError
 from app.forecast.api import DEFAULT_WOR_FIELD, WorRequest, check_rate, run_wor
 from app.forecast.chart import wor_plot, wor_rate_plot
 from app.forecast.data import load_catalogue
-from app.forecast.plot import render_both
+from app.forecast.plot import ZOOM_PATTERN, parse_zoom, render_both, zoomed
 from app.forecast.wor import DEFAULT_WOR_LIMIT
 from app.pages.forecast import (
+    FIT_HINT,
+    LIVE_CHART_HINT,
     SCALES_LOG_FIRST,
     UNIT_CHOICES,
     _credit,
     _fmt,
     _options,
     _volume,
+    chart_actions_row,
     chart_toolbar,
     page_tabs,
     segmented,
+    zoom_fields,
 )
 from app.pages.static_site import STATIC_DIR, render_page, versioned_static
 
@@ -45,10 +49,14 @@ class WaterPageRequest(WorRequest):
     wor_y: str = Field(default="wor", pattern="^(wor|cut)$")
     rate_x: str = Field(default="date", pattern="^(date|cumulative)$")
     rate_y: str = Field(default="log", pattern="^(log|linear)$")
+    zoom_wor: str | None = Field(default=None, max_length=120, pattern=ZOOM_PATTERN)
+    zoom_rate: str | None = Field(default=None, max_length=120, pattern=ZOOM_PATTERN)
 
 
-def _figure(plot, caption: str) -> str:
-    return f'<figure class="fc-figure">{render_both(plot)}<figcaption class="sp-muted">{caption}</figcaption></figure>'
+def _figure(plot, caption: str, zoom_name: str, zoom: str | None, *, fit_reset: bool = False) -> str:
+    actions = chart_actions_row(zoom_name, zoomed=parse_zoom(zoom) is not None, fit_reset=fit_reset)
+    return (f'{actions}<figure class="fc-figure">{render_both(zoomed(plot, zoom, zoom_name))}'
+            f'<figcaption class="sp-muted">{caption}{LIVE_CHART_HINT}</figcaption></figure>')
 
 
 def _cut(wor: float) -> str:
@@ -81,7 +89,9 @@ def results_html(result: dict, payload: WaterPageRequest) -> str:
                    if payload.wor_y == "wor" and payload.wor_x == "cumulative" else
                    "The same months and line in another view. Log WOR against cumulative oil is where the "
                    "straight line shows.")
-    wor_figure = wor_tools + _figure(wor_plot(result, x_axis=payload.wor_x, y_axis=payload.wor_y), wor_caption)
+    wor_figure = wor_tools + _figure(wor_plot(result, x_axis=payload.wor_x, y_axis=payload.wor_y),
+                                     wor_caption + FIT_HINT, "zoom_wor", payload.zoom_wor,
+                                     fit_reset=payload.fit_start is not None)
 
     rate_tools = chart_toolbar(
         FORM_ID,
@@ -91,7 +101,8 @@ def results_html(result: dict, payload: WaterPageRequest) -> str:
     rate_caption = (f"Calendar-day oil rate. Dashed: oil from the WOR line at a constant fluid rate of "
                     f"{_fmt(settings['liquid_rate'], 1)} {escape(units['rate'])}. Dotted: a hyperbolic "
                     "decline curve fitted to the last ten years of the same oil, for comparison.")
-    rate_figure = rate_tools + _figure(wor_rate_plot(result, x_axis=payload.rate_x, y_scale=payload.rate_y), rate_caption)
+    rate_figure = rate_tools + _figure(wor_rate_plot(result, x_axis=payload.rate_x, y_scale=payload.rate_y),
+                                       rate_caption, "zoom_rate", payload.zoom_rate)
 
     rows = []
     if fit:
@@ -187,7 +198,8 @@ def _form(payload: WaterPageRequest) -> str:
   </fieldset>
   <fieldset>
     <legend>WOR line</legend>
-    <label class="fc-field"><span>Fit from (blank = the field's default)</span>
+    {zoom_fields(zoom_wor=payload.zoom_wor, zoom_rate=payload.zoom_rate)}
+    <label class="fc-field fc-nojs"><span>Fit from (blank = the field's default)</span>
       <input type="month" name="fit_start" value="{escape(payload.fit_start or "", quote=True)}" data-field-bound></label>
     <label class="fc-field"><span>WOR limit ({DEFAULT_WOR_LIMIT:g} = 98 % water)</span>
       <input type="number" name="wor_limit" min="0.1" max="10000" step="any" value="{payload.wor_limit:g}"></label>
@@ -245,6 +257,7 @@ def water_page(request: Request):
         panel, _ = _render(payload)
         panel = _error_html("Some settings were not valid, so the defaults are shown.") + panel
     script = versioned_static(STATIC_DIR / "forecast-live.js")
+    chart_script = versioned_static(STATIC_DIR / "forecast-chart.js")
     body = f"""
 <div class="sp-wrap sp-page fc-page">
   <p class="sp-eyebrow">Production forecasting</p>
@@ -261,7 +274,8 @@ def water_page(request: Request):
   {HOW_IT_WORKS}
   {_credit()}
 </div>
-<script src="{script}" defer></script>"""
+<script src="{script}" defer></script>
+<script src="{chart_script}" defer></script>"""
     return render_page(request, title="Water-oil ratio forecast", description=DESCRIPTION, body=body)
 
 

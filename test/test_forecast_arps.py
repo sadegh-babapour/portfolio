@@ -171,6 +171,37 @@ def synthetic_history(qi, di, b, months, ramp=(), start=date(2018, 1, 1), produc
 
 
 class ForecastTests(unittest.TestCase):
+    def test_left_out_months_are_ignored_by_the_fit_not_the_volumes(self):
+        # A clean decline with four bad months (a choke-back and a flush): fitted with them, the
+        # curve is pulled off; with them left out, it comes back exactly.
+        clean = synthetic_history(800.0, 0.8, 0.5, 60)
+        bad = {add_months(date(2018, 1, 1), i) for i in (20, 21, 35, 44)}
+        noisy = [Month(m.month, m.rate * (0.2 if i < 40 else 3.0), m.volume * (0.2 if i < 40 else 3.0), None)
+                 if m.month in bad else m for i, m in enumerate(clean)]
+        raw = forecast(noisy, economic_limit=5.0, terminal_decline=None)
+        cleaned = forecast(noisy, economic_limit=5.0, terminal_decline=None, exclude=frozenset(bad))
+        self.assertGreater(abs(raw.fit.b - 0.5), 0.05)
+        self.assertAlmostEqual(cleaned.fit.b, 0.5, delta=0.01)
+        self.assertAlmostEqual(cleaned.fit.qi / 800.0, 1.0, delta=0.01)
+        self.assertEqual(cleaned.fit.points, raw.fit.points - 4)
+        # The left-out months were still produced.
+        self.assertAlmostEqual(cleaned.history_cumulative, sum(m.volume for m in noisy))
+        self.assertTrue(any("You excluded 4 months" in w for w in cleaned.warnings))
+        self.assertFalse(any("with no production" in w for w in cleaned.warnings))
+
+    def test_leaving_out_the_peak_moves_the_default_start(self):
+        history = synthetic_history(1000.0, 1.0, 0.5, 48, ramp=(200.0, 1500.0))  # a one-month spike
+        self.assertEqual(forecast(history, economic_limit=5.0).fit_start, date(2018, 2, 1))
+        result = forecast(history, economic_limit=5.0, exclude=frozenset({date(2018, 2, 1)}))
+        self.assertEqual(result.fit_start, date(2018, 3, 1))
+
+    def test_a_large_share_left_out_gets_a_stronger_warning(self):
+        history = synthetic_history(500.0, 0.6, 0.4, 40)
+        out = frozenset(m.month for m in history[10:25])
+        warning = next(w for w in forecast(history, economic_limit=5.0, exclude=out).warnings
+                       if "You excluded" in w)
+        self.assertIn("large share", warning)
+
     def test_fit_starts_at_the_peak_not_the_ramp_up(self):
         history = synthetic_history(1000.0, 1.0, 0.5, 48, ramp=(200.0, 600.0))
         self.assertEqual(default_fit_start(history), date(2018, 3, 1))

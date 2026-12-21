@@ -7,6 +7,7 @@ being used as free compute.
 from __future__ import annotations
 
 import math
+import re
 import threading
 import time
 from collections import deque
@@ -84,6 +85,60 @@ class FitRequest(BaseModel):
     units: str = Field(default="metric", pattern="^(metric|field)$")
     basis: str = Field(default="calendar", pattern="^(calendar|producing)$")
     fit_start: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}$")
+    # Months taken out of the fit while cleaning the data: "2015-03, 2016-01..2016-06".
+    exclude: str | None = Field(default=None, max_length=20_000)
+
+
+MAX_EXCLUDED_MONTHS = 1200
+
+
+def parse_months(text: str | None) -> frozenset[date]:
+    """'2015-03, 2016-01..2016-06' -> the months it names. Commas, semicolons or spaces separate
+    items; 'a..b' is a range, both ends included. A plain message on a bad item."""
+    months: set[date] = set()
+    for item in re.split(r"[,;\s]+", (text or "").strip()):
+        if not item:
+            continue
+        ends = item.split("..")
+        if len(ends) > 2:
+            raise ValueError(f"'{item[:20]}' is not a month or a range of months")
+        try:
+            first, last = (_parse_month(e) for e in (ends[0], ends[-1]))
+        except ValueError:
+            raise ValueError(f"'{item[:20]}' is not a month (write 2015-03, or 2015-03..2015-08)") from None
+        if last < first:
+            first, last = last, first
+        span = months_between(first, last) + 1
+        if len(months) + span > MAX_EXCLUDED_MONTHS:
+            raise ValueError(f"at most {MAX_EXCLUDED_MONTHS} months can be excluded")
+        months.update(add_months(first, i) for i in range(span))
+    return frozenset(months)
+
+
+def _parse_month(text: str) -> date:
+    if not re.fullmatch(r"\d{4}-\d{2}", text):
+        raise ValueError(text)
+    return date(int(text[:4]), int(text[5:]), 1)
+
+
+def format_months(months) -> str:
+    """The inverse of parse_months, with runs written as ranges: shortest form for links."""
+    out, run = [], []
+    for month in sorted(months):
+        if run and month == add_months(run[-1], 1):
+            run.append(month)
+            continue
+        if run:
+            out.append(_run_text(run))
+        run = [month]
+    if run:
+        out.append(_run_text(run))
+    return ",".join(out)
+
+
+def _run_text(run: list[date]) -> str:
+    first, last = run[0].strftime("%Y-%m"), run[-1].strftime("%Y-%m")
+    return first if len(run) == 1 else f"{first}..{last}"
 
 
 @fastapi_app.get("/api/forecast/wells", include_in_schema=False)
@@ -165,6 +220,10 @@ def run_fit(payload: FitRequest) -> dict:
         about = {"id": None, "name": "Your upload", "product": product, "unit": base_unit}
 
     limit = payload.economic_limit or DEFAULT_LIMITS[product] * factor
+    try:
+        exclude = parse_months(payload.exclude)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"Excluded months: {exc}.") from exc
     fit_start = None
     if payload.fit_start:
         year, month = payload.fit_start.split("-")
@@ -180,6 +239,7 @@ def run_fit(payload: FitRequest) -> dict:
             terminal_decline=payload.terminal_decline_pct / 100 or None,
             economic_limit=limit,
             fit_start=fit_start,
+            exclude=exclude,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -204,6 +264,8 @@ def run_fit(payload: FitRequest) -> dict:
             "economic_limit": limit,
             "basis": payload.basis,
             "fit_start": result.fit_start.strftime("%Y-%m"),
+            # Only months the well has; a link can't exclude what isn't there.
+            "exclude": format_months(m.month for m in history if m.month in exclude),
         },
         "fit": {k: _finite(v) for k, v in summary_numbers(result).items()},
         "comparison": {

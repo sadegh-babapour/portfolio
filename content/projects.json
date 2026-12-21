@@ -121,6 +121,7 @@
         "Nine example wells and a 35-well field to explore, or upload your own date,rate history",
         "Field roll-up stacked by vintage, type curve with P10-P90 range, and the spread of single-well EURs",
         "Rate against date, months or cumulative, on linear or log axes",
+        "Clean the data with a lasso on the chart: left-out months drop out of the fit, not the volumes",
         "WOR forecasts on 64 heavy-oil wells, compared side by side with the decline curve",
         "Metric or field units, calendar- or producing-day rates",
         "Readable without JavaScript, so link previews and AI readers see the result",

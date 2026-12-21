@@ -238,12 +238,18 @@ class FieldPageTests(unittest.TestCase):
         cls.status, cls.html = response.status_code, response.body.decode()
         cls.text = visible_text(cls.html)
 
-    def test_field_group_is_bundled_with_its_wells(self):
+    def test_gas_fields_are_bundled_with_their_wells(self):
         catalogue = load_catalogue()
-        group = catalogue["fields"]["swan-lake"]
-        self.assertGreaterEqual(len(group.well_ids), 30)
-        self.assertTrue(all(w in catalogue["wells"] for w in group.well_ids))
-        self.assertTrue(all(catalogue["wells"][w].product == "gas" for w in group.well_ids))
+        self.assertGreaterEqual(len(catalogue["fields"]), 4)
+        for group in catalogue["fields"].values():
+            self.assertGreaterEqual(len(group.well_ids), 20, group.id)
+            self.assertEqual(group.product, "gas")
+            for w in group.well_ids:
+                well = catalogue["wells"][w]
+                self.assertEqual(well.product, "gas")
+                self.assertTrue(any(v > 0 for _, v, _ in well.months), w)  # every well produced gas
+        ids = [w for g in catalogue["fields"].values() for w in g.well_ids]
+        self.assertEqual(len(ids), len(set(ids)))  # no well in two fields
         self.assertEqual(len(catalogue["examples"]), 9)  # the single-well examples are unchanged
 
     def test_readable_without_javascript(self):
@@ -267,14 +273,34 @@ class FieldPageTests(unittest.TestCase):
         self.assertIn('href="/forecast"', self.html)
         self.assertIn('aria-current="page" class="is-current">Field roll-up', self.html)
 
-    def test_each_well_links_to_its_own_fit(self):
-        self.assertIn('href="/forecast?well_id=32256-00"', self.html)
+    def test_a_field_is_picked_not_wells(self):
+        self.assertIn('<select name="field_id">', self.html)
+        self.assertNotIn('name="well"', self.html)
+        self.assertNotIn("/forecast?well_id=", self.html)  # no per-well table
+        for field_id, wells in (("kobes", 72), ("laprise", 63), ("blueberry", 30)):
+            html = field_page.field_page(request(query=f"field_id={field_id}".encode())).body.decode()
+            self.assertNotIn("fc-error", html, field_id)
+            self.assertIn(f'value="{field_id}" selected', html)
+            self.assertIn(f"{wells} wells", visible_text(html))
+        # The single-well page lists only its nine examples, not the field wells.
+        from app.pages import forecast as single_page
+        single = single_page.forecast_page(request("/forecast")).body.decode()
+        self.assertEqual(single.count("<optgroup"), 2)
+        # An old link that named wells still shows the whole field.
+        html = field_page.field_page(request(query=b"well=32256-00&well=32257-00")).body.decode()
+        self.assertIn("35 wells", visible_text(html))
 
-    def test_a_subset_of_wells(self):
-        html = field_page.field_page(request(query=b"well=32256-00&well=32257-00&well=36878-00")).body.decode()
-        self.assertIn("3 of 35 wells", visible_text(html))
-        self.assertIn('value="32256-00" checked', html)
-        self.assertNotIn('value="28063-00" checked', html)
+    def test_vintage_colours_are_never_reused(self):
+        from app.forecast.chart import vintage_bands, vintage_class_of
+        years = [str(y) for y in range(2012, 2021)]  # nine years, eight colours
+        bands = vintage_bands(years)
+        self.assertEqual(len(bands), 8)
+        self.assertEqual(bands[0], ("2012-13", ["2012", "2013"]))
+        colours = vintage_class_of(years)
+        self.assertEqual(colours["2012"], colours["2013"])
+        self.assertEqual(len(set(colours.values())), 8)
+        html = field_page.field_page(request(query=b"field_id=kobes")).body.decode()
+        self.assertIn(">2012-13<", html)  # the legend names the folded band
 
     def test_settings_and_views(self):
         for query in (b"rollup_x=cumulative&rollup_x_scale=log&rollup_y=log",
@@ -289,18 +315,15 @@ class FieldPageTests(unittest.TestCase):
         html = field_page.field_page(request(query=b"rollup_y=cubic")).body.decode()
         self.assertIn("defaults are shown", html)
 
-    def test_unknown_wells_and_fields_are_refused(self):
-        with self.assertRaises(HTTPException) as caught:
-            api.run_field(api.FieldRequest(wells=["nope"]))
-        self.assertEqual(caught.exception.status_code, 400)
+    def test_unknown_fields_are_refused(self):
         with self.assertRaises(HTTPException) as caught:
             api.run_field(api.FieldRequest(field_id="atlantis"))
         self.assertEqual(caught.exception.status_code, 404)
 
     def test_results_fragment_is_rate_limited(self):
         api.limiter.hits.clear()
-        response = field_page.field_results(request("/forecast/field/results", b"well=nope"))
-        self.assertEqual(response.status_code, 400)
+        response = field_page.field_results(request("/forecast/field/results", b"field_id=atlantis"))
+        self.assertEqual(response.status_code, 404)
         for _ in range(api.FITS_PER_MINUTE):
             api.limiter.allow("203.0.113.20")
         with self.assertRaises(HTTPException) as caught:

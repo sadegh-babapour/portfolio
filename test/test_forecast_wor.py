@@ -93,7 +93,7 @@ class WorMathTests(unittest.TestCase):
         self.assertEqual(r.stop_reason, "oil limit")
         self.assertAlmostEqual(r.effective_limit, 24.0)
         self.assertAlmostEqual(r.eur / ((math.log10(24) - A) / B), 1.0, delta=1e-4)
-        self.assertTrue(any("oil-rate limit stops the well first" in w for w in r.warnings))
+        self.assertTrue(any("oil-rate limit stops production first" in w for w in r.warnings))
 
     def test_fluid_rate_changes_the_timing_not_the_eur(self):
         slow = wor_forecast(self.history, oil_limit=0.1, liquid_rate=50.0)
@@ -126,36 +126,51 @@ class WorMathTests(unittest.TestCase):
 
 
 class WorApiTests(unittest.TestCase):
-    def test_the_oil_group_is_bundled_with_water(self):
-        catalogue = load_catalogue()
-        group = catalogue["fields"]["hay-river"]
-        self.assertGreaterEqual(len(group.well_ids), 60)
-        for well_id in group.well_ids:
-            well = catalogue["wells"][well_id]
-            self.assertEqual(well.product, "oil")
-            self.assertEqual(len(well.water), len(well.months))
+    def test_oil_fields_are_bundled_as_monthly_totals(self):
+        fields = load_catalogue()["oil_fields"]
+        self.assertGreaterEqual(len(fields), 3)
+        for field in fields.values():
+            months = [m for m, *_ in field.months]
+            self.assertEqual(months, sorted(set(months)), field.id)  # one row a month, in order
+            self.assertTrue(all(oil >= 0 and water >= 0 and n >= 0 for _, oil, water, n in field.months))
+            self.assertGreater(field.completions, 20, field.id)
+        self.assertNotIn("hay-river", load_catalogue()["fields"])  # oil is not on the gas roll-up
 
-    def test_field_total_sums_every_well(self):
+    def test_field_total_is_the_bundled_total(self):
+        field = load_catalogue()["oil_fields"]["hay-river"]
         result = api.run_wor(api.WorRequest())
-        catalogue = load_catalogue()
-        oil = sum(v for w in catalogue["fields"]["hay-river"].well_ids for _, v, _ in catalogue["wells"][w].months)
+        oil = sum(v for _, v, _, _ in field.months)
         self.assertAlmostEqual(result["volumes"]["history"], oil, delta=1e-6 * oil)
         self.assertGreater(result["fit"]["b"], 0)
         self.assertGreater(result["fit"]["r2"], 0.8)  # the field-wide trend is clean
         v = result["volumes"]
         self.assertAlmostEqual(v["eur"], v["history"] + v["remaining"], delta=1e-6 * v["eur"])
         self.assertIsNotNone(result["arps"])
+        # The default oil limit is 0.5 m3/d for each well producing at the end of the data.
+        self.assertAlmostEqual(result["settings"]["oil_limit"], 0.5 * result["field"]["wells_producing"])
+
+    def test_every_field_runs_and_uses_its_default_fit_start(self):
+        for field in load_catalogue()["oil_fields"].values():
+            result = api.run_wor(api.WorRequest(field_id=field.id))
+            self.assertIsNotNone(result["fit"], field.id)
+            if field.fit_start:
+                self.assertEqual(result["settings"]["fit_start"], field.fit_start)
+            # The decline curve is fitted to the last ten years at most.
+            last = result["series"]["history"][-1][0]
+            self.assertGreaterEqual(result["arps"]["fit_start"], f"{int(last[:4]) - 10}{last[4:]}")
+        chosen = api.run_wor(api.WorRequest(field_id="boundary-lake", fit_start="2000-01"))
+        self.assertEqual(chosen["settings"]["fit_start"], "2000-01")
 
     def test_field_units_scale_volumes_not_the_ratio(self):
-        metric = api.run_wor(api.WorRequest(target="27707-00"))
-        field = api.run_wor(api.WorRequest(target="27707-00", units="field"))
+        metric = api.run_wor(api.WorRequest(field_id="birch"))
+        field = api.run_wor(api.WorRequest(field_id="birch", units="field"))
         self.assertAlmostEqual(field["volumes"]["history"] / metric["volumes"]["history"], 6.28981, places=4)
         self.assertAlmostEqual(field["series"]["history"][-1][4], metric["series"]["history"][-1][4], places=4)
 
-    def test_only_oil_groups_and_their_wells(self):
-        for request_ in (api.WorRequest(field_id="swan-lake"), api.WorRequest(target="32256-00")):
+    def test_only_oil_fields(self):
+        for field_id in ("swan-lake", "atlantis"):
             with self.assertRaises(HTTPException) as caught:
-                api.run_wor(request_)
+                api.run_wor(api.WorRequest(field_id=field_id))
             self.assertEqual(caught.exception.status_code, 404)
 
 
@@ -180,15 +195,17 @@ class WaterPageTests(unittest.TestCase):
             self.assertIn(f'<input type="radio" name="{name}"', self.html)
         self.assertIn('aria-current="page" class="is-current">Water-oil ratio', self.html)
 
-    def test_views_and_wells(self):
-        for query in (b"target=27707-00", b"wor_y=cut&wor_x=date", b"rate_x=cumulative&rate_y=linear",
+    def test_fields_and_views(self):
+        self.assertIn('<select name="field_id">', self.html)
+        self.assertNotIn('name="target"', self.html)
+        for query in (b"field_id=boundary-lake", b"field_id=birch&wor_y=cut", b"wor_y=cut&wor_x=date", b"rate_x=cumulative&rate_y=linear",
                       b"units=field&wor_limit=99", b"fit_start=2018-01&liquid_rate=3000"):
             html = water_page.water_page(request(query=query)).body.decode()
             self.assertNotIn("fc-error", html, query)
 
     def test_bad_input_shows_a_message(self):
         self.assertIn("defaults are shown", water_page.water_page(request(query=b"wor_limit=-1")).body.decode())
-        self.assertIn("Unknown well", water_page.water_page(request(query=b"target=nope")).body.decode())
+        self.assertIn("Unknown oil field", water_page.water_page(request(query=b"field_id=nope")).body.decode())
 
     def test_results_fragment_is_rate_limited(self):
         api.limiter.hits.clear()
@@ -202,9 +219,10 @@ class WaterPageTests(unittest.TestCase):
 
     def test_escapes_names(self):
         result = api.run_wor(api.WorRequest())
-        result["target"] = {**result["target"], "name": "<script>x</script>"}
+        result["field"] = {**result["field"], "name": "<script>x</script>", "note": "<b>n</b>"}
         html = water_page.results_html(result, water_page.WaterPageRequest())
         self.assertNotIn("<script>x</script>", html)
+        self.assertNotIn("<b>n</b>", html)
 
     def test_listed_for_readers_and_search(self):
         from app.admin.service import TRACKED_PAGE_PATHS

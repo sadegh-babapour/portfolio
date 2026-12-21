@@ -1,5 +1,5 @@
-"""/forecast/water: water-oil ratio (WOR) forecasting for the Hay River Bluesky heavy-oil
-wells, a field where the water cut climbs steadily with cumulative oil.
+"""/forecast/water: water-oil ratio (WOR) forecasting on whole oil fields. Pick one of the
+public BC oil fields; its total monthly oil and water carry the fit and the forecast.
 
 Static HTML like the other forecast pages: the GET form works without JavaScript, and
 static/forecast-live.js swaps the result in place. The numbers come from app/forecast/api.py
@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse
 from nicegui import app as fastapi_app
 from pydantic import Field, ValidationError
 
-from app.forecast.api import DEFAULT_WOR_FIELD, FIELD_TOTAL, WorRequest, check_rate, run_wor
+from app.forecast.api import DEFAULT_WOR_FIELD, WorRequest, check_rate, run_wor
 from app.forecast.chart import wor_plot, wor_rate_plot
 from app.forecast.data import load_catalogue
 from app.forecast.plot import render_both
@@ -34,7 +34,7 @@ from app.pages.static_site import STATIC_DIR, render_page, versioned_static
 
 FORM_ID = "fc-water-form"
 DESCRIPTION = (
-    "Water-oil ratio forecasting on public BC heavy-oil wells: fit log WOR against cumulative "
+    "Water-oil ratio forecasting on three public BC oil fields: fit log WOR against cumulative "
     "oil, extrapolate to a water-cut limit, derive the oil forecast at constant fluid rate, and "
     "compare it with a decline curve."
 )
@@ -56,17 +56,14 @@ def _cut(wor: float) -> str:
 
 
 def results_html(result: dict, payload: WaterPageRequest) -> str:
-    target = result["target"]
+    field = result["field"]
     units = result["units"]
     settings = result["settings"]
     volumes = result["volumes"]
     fit = result["fit"]
     arps = result["arps"]
-    if target["id"] == FIELD_TOTAL:
-        meta = (f'{escape(result["field"]["area"])} area · {escape(result["field"]["formation"])} · map sheet '
-                f'{escape(result["field"]["map_sheet"])} · monthly oil and water summed over every well')
-    else:
-        meta = f'UWI {escape(target["uwi"])} · one of the {result["field"]["wells"]} {escape(result["field"]["name"])} wells'
+    meta = (f'{escape(field["area"])} area · {escape(field["formation"])} · {escape(field["rule"])} · '
+            f'{field["wells_producing"]} producing now · monthly oil and water summed')
 
     tiles = (("Oil EUR", volumes["eur"]), ("Remaining oil", volumes["remaining"]),
              ("Next 12 months", volumes["next_12_months"]), ("Next 24 months", volumes["next_24_months"]),
@@ -93,7 +90,7 @@ def results_html(result: dict, payload: WaterPageRequest) -> str:
         segmented("rate_y", "Rate scale", SCALES_LOG_FIRST, payload.rate_y, form=FORM_ID))
     rate_caption = (f"Calendar-day oil rate. Dashed: oil from the WOR line at a constant fluid rate of "
                     f"{_fmt(settings['liquid_rate'], 1)} {escape(units['rate'])}. Dotted: a hyperbolic "
-                    "decline curve fitted to the same oil, for comparison.")
+                    "decline curve fitted to the last ten years of the same oil, for comparison.")
     rate_figure = rate_tools + _figure(wor_rate_plot(result, x_axis=payload.rate_x, y_scale=payload.rate_y), rate_caption)
 
     rows = []
@@ -104,9 +101,19 @@ def results_html(result: dict, payload: WaterPageRequest) -> str:
                  ("R² (on log WOR)", f'{fit["r2"]:.3f} over {fit["points"]} months from {escape(settings["fit_start"])}'),
                  ("WOR now (line)", f"{now_wor:.1f} · {_cut(now_wor)} water")]
     limit = settings["effective_limit"]
-    reached = result["limit_month"] or {"WOR not rising": "no forecast: WOR not rising",
-                                        "already past the limit": "already past it"}.get(result["stop_reason"], "beyond 50 years")
-    rows += [("Stops at", f"WOR {limit:.1f} · {_cut(limit)} water ({escape(result['stop_reason'])}), {escape(reached)}"),
+    stop = result["stop_reason"]
+    if result["limit_month"]:
+        stops = f"WOR {limit:.1f} · {_cut(limit)} water ({escape(stop)}), {escape(result['limit_month'])}"
+    elif stop == "50 years":
+        stops = f"Not within 50 years; the line would stop at WOR {limit:.1f} · {_cut(limit)} water"
+    elif stop == "already past the limit":
+        stops = f"Already past WOR {limit:.1f} · {_cut(limit)} water"
+    else:
+        stops = "No forecast: the WOR is not rising"
+    if not settings["fit_from_you"] and field["default_fit_start"]:
+        rows.append(("Why this fit start", "The field-wide trend settles from here; earlier months "
+                     "are before the water drive took hold."))
+    rows += [("Stops at", stops),
              ("Fluid rate held", f'{_fmt(settings["liquid_rate"], 1)} {escape(units["rate"])}'
               + (" (last six months)" if settings["liquid_from_history"] else " (set by you)")),
              ("Water still to handle", _volume(volumes["remaining_water"], units["volume"]))]
@@ -130,8 +137,9 @@ def results_html(result: dict, payload: WaterPageRequest) -> str:
     return f"""
 <div class="fc-results">
   <div class="fc-head">
-    <h2>{escape(target["name"])}</h2>
+    <h2>{escape(field["name"])}</h2>
     <p class="sp-muted">{meta}</p>
+    <p class="fc-note">{escape(field["note"])}</p>
   </div>
   <h3 class="fc-subhead">Water-oil ratio against cumulative oil</h3>
   {wor_figure}
@@ -162,10 +170,9 @@ def _render(payload: WaterPageRequest) -> tuple[str, int]:
 
 
 def _form(payload: WaterPageRequest) -> str:
-    catalogue = load_catalogue()
-    group = catalogue["fields"].get(payload.field_id) or catalogue["fields"][DEFAULT_WOR_FIELD]
-    wells = sorted((catalogue["wells"][w] for w in group.well_ids), key=lambda w: w.name)
-    choices = [(FIELD_TOTAL, f"All {len(wells)} wells (field total)")] + [(w.id, w.name) for w in wells]
+    fields = load_catalogue()["oil_fields"]
+    selected = payload.field_id if payload.field_id in fields else DEFAULT_WOR_FIELD
+    choices = [(f.id, f"{f.name} (since {f.months[0][0][:4]})") for f in fields.values()]
     unit = "bbl/d" if payload.units == "field" else "m3/d"
 
     def number(name: str, value) -> str:
@@ -173,25 +180,24 @@ def _form(payload: WaterPageRequest) -> str:
 
     return f"""
 <form class="fc-form" id="{FORM_ID}" method="get" action="/forecast/water#results" data-results="/forecast/water/results">
-  <input type="hidden" name="field_id" value="{escape(group.id, quote=True)}">
   <fieldset>
-    <legend>Data</legend>
-    <label class="fc-field"><span>Wells ({escape(group.name)})</span>
-      <select name="target">{_options(payload.target, choices)}</select></label>
+    <legend>Field</legend>
+    <label class="fc-field"><span>Oil field (BC, public; the field total)</span>
+      <select name="field_id">{_options(selected, choices)}</select></label>
   </fieldset>
   <fieldset>
     <legend>WOR line</legend>
-    <label class="fc-field"><span>Fit from (blank = a year after first oil)</span>
-      <input type="month" name="fit_start" value="{escape(payload.fit_start or "", quote=True)}"></label>
+    <label class="fc-field"><span>Fit from (blank = the field's default)</span>
+      <input type="month" name="fit_start" value="{escape(payload.fit_start or "", quote=True)}" data-field-bound></label>
     <label class="fc-field"><span>WOR limit ({DEFAULT_WOR_LIMIT:g} = 98 % water)</span>
       <input type="number" name="wor_limit" min="0.1" max="10000" step="any" value="{payload.wor_limit:g}"></label>
   </fieldset>
   <fieldset>
     <legend>Forecast</legend>
-    <label class="fc-field"><span>Oil-rate limit, {unit} (blank = 0.5 m3/d per well)</span>
-      <input type="number" name="oil_limit" min="0" step="any" value="{number("oil_limit", payload.oil_limit)}" data-unit-bound></label>
+    <label class="fc-field"><span>Oil-rate limit, {unit} (blank = 0.5 m3/d per producing well)</span>
+      <input type="number" name="oil_limit" min="0" step="any" value="{number("oil_limit", payload.oil_limit)}" data-unit-bound data-field-bound></label>
     <label class="fc-field"><span>Fluid rate held, {unit} (blank = last six months)</span>
-      <input type="number" name="liquid_rate" min="0" step="any" value="{number("liquid_rate", payload.liquid_rate)}" data-unit-bound></label>
+      <input type="number" name="liquid_rate" min="0" step="any" value="{number("liquid_rate", payload.liquid_rate)}" data-unit-bound data-field-bound></label>
     {segmented("units", "Units", UNIT_CHOICES, payload.units)}
   </fieldset>
   <button class="sp-button is-primary fc-submit" type="submit">Run the WOR forecast</button>
@@ -206,8 +212,9 @@ HOW_IT_WORKS = f"""
       <h3>The straight line</h3>
       <p>When water pushes oil to a well, the water-oil ratio (WOR, water ÷ oil) climbs as oil is
         produced. Plotted on a log scale against cumulative oil, it falls on a straight line:
-        log₁₀ WOR = a + b·N<sub>p</sub>. The line is fitted by least squares from a year after first oil
-        (clean-up months first), or from the month you choose.</p>
+        log₁₀ WOR = a + b·N<sub>p</sub>. The line is fitted by least squares to the field's monthly
+        totals, from a year after first oil or, for an old pool, from where the trend settles; or
+        from the month you choose.</p>
     </div>
     <div>
       <h3>The forecast</h3>
@@ -220,8 +227,9 @@ HOW_IT_WORKS = f"""
       <h3>Why compare with a decline curve</h3>
       <p>A decline curve only extends the oil trend. The WOR line says when water will make the well
         uneconomic, which is what actually ends a water-drive well. When they disagree, the WOR
-        line is usually the better guide; when the WOR is flat, it has nothing to say and the
-        decline curve is the tool. Water still to handle matters too: it is a disposal cost.</p>
+        line is usually the better guide, unless the fluid rate itself is falling (wells shut in,
+        pumps downsized); when the WOR is flat, it has nothing to say and the decline curve is the
+        tool. Water still to handle matters too: it is a disposal cost.</p>
     </div>
   </div>
 </section>"""
@@ -242,9 +250,10 @@ def water_page(request: Request):
   <p class="sp-eyebrow">Production forecasting</p>
   {page_tabs("water")}
   <h1>Water-oil ratio forecast</h1>
-  <p class="sp-lede">Sixty-four public heavy-oil wells at Hay River, BC, where the water cut has
-    climbed from 75 % to over 95 %. The rising water, not the oil decline, decides when these wells
-    are done: fit the trend, run it to the limit, and see what oil is left.</p>
+  <p class="sp-lede">Three public BC oil fields, each taken as a whole: a young heavy-oil
+    development at Hay River, the Boundary Lake pool on production since 1955, and the small Birch
+    pool. Where water drives the oil, the rising water, not the oil decline, decides when the
+    field is done: fit the trend, run it to the limit, and see what oil is left.</p>
   <div class="fc-layout">
     {_form(payload)}
     <section class="fc-panel" id="results" aria-live="polite">{panel}</section>

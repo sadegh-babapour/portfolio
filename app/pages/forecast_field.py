@@ -1,5 +1,6 @@
-"""/forecast/field: many wells at once. Fit every well in a public field group, add them up
-into a field forecast (the layer cake by vintage year) and build a type curve.
+"""/forecast/field: a whole field at once. Pick one of the public gas fields; every well in it
+is fitted, the forecasts add up to the field (the layer cake by vintage year), and the wells
+lined up at their peak give the type curve.
 
 Static HTML like /forecast (app/pages/forecast.py): the GET form works without JavaScript and
 static/forecast-live.js only swaps the result in place. The numbers come from
@@ -16,7 +17,7 @@ from nicegui import app as fastapi_app
 from pydantic import Field, ValidationError
 
 from app.forecast.api import DEFAULT_FIELD, FieldRequest, check_rate, run_field
-from app.forecast.chart import rollup_plot, type_curve_plot, vintage_class
+from app.forecast.chart import rollup_plot, type_curve_plot, vintage_class_of
 from app.forecast.data import load_catalogue
 from app.forecast.plot import render_both
 from app.pages.forecast import (
@@ -26,6 +27,7 @@ from app.pages.forecast import (
     SCALES_LOG_FIRST,
     _credit,
     _fmt,
+    _options,
     _volume,
     chart_toolbar,
     page_tabs,
@@ -35,8 +37,8 @@ from app.pages.static_site import STATIC_DIR, render_page, versioned_static
 
 FORM_ID = "fc-field-form"
 DESCRIPTION = (
-    "A field forecast from public BC Montney gas wells: every well fitted with an Arps decline, "
-    "rolled up by vintage year, and a type curve with P10-P90 range built from the "
+    "Field forecasts for four public BC Montney gas fields: every well fitted with an Arps "
+    "decline, rolled up by vintage year, and a type curve with P10-P90 range built from the "
     "time-shifted wells."
 )
 
@@ -64,9 +66,8 @@ def results_html(result: dict, payload: FieldPageRequest) -> str:
     volumes = result["volumes"]
     settings = result["settings"]
     tc = result["type_curve"]
-    chosen = len(settings["wells"])
     meta = (f'{escape(field["area"])} area · {escape(field["formation"])} · map sheet '
-            f'{escape(field["map_sheet"])} · {chosen} of {field["wells_in_field"]} wells')
+            f'{escape(field["map_sheet"])} · {field["wells"]} wells')
 
     tiles = (("Field EUR", volumes["eur"]), ("Remaining", volumes["remaining"]),
              ("Next 12 months", volumes["next_12_months"]), ("Next 24 months", volumes["next_24_months"]),
@@ -139,28 +140,17 @@ def results_html(result: dict, payload: FieldPageRequest) -> str:
     for w in result["wells"]:
         by[w["vintage"]].append(w)
     vintage_rows = []
-    for n, (year, wells) in enumerate(sorted(by.items())):
+    colour = vintage_class_of(by)
+    for year, wells in sorted(by.items()):
         fitted = [w for w in wells if "eur" in w]
         mean = lambda key: sum(w[key] for w in fitted if w.get(key) is not None) / len(fitted) if fitted else None  # noqa: E731
         vintage_rows.append(
-            f'<tr><th><span class="fc-swatch {vintage_class(n)}"></span>{year}</th><td>{len(wells)}</td>'
+            f'<tr><th><span class="fc-swatch {colour[str(year)]}"></span>{year}</th><td>{len(wells)}</td>'
             f'<td>{_fmt(mean("peak_rate"), 1)}</td><td>{_fmt(mean("b"), 2) if fitted else "–"}</td>'
             f'<td>{_fmt(mean("eur"))}</td></tr>')
     vintage_table = (f'<table class="fc-table fc-compare"><caption>By vintage (the year wells started)</caption>'
                      f'<tr><th>Year</th><th>Wells</th><th>Mean peak, {escape(units["rate"])}</th><th>Mean b</th>'
                      f'<th>Mean EUR, {escape(units["volume"])}</th></tr>{"".join(vintage_rows)}</table>')
-
-    well_rows = "".join(
-        f'<tr><th><a href="/forecast?well_id={escape(w["id"], quote=True)}">{escape(w["name"])}</a></th>'
-        f'<td>{escape(w["first_month"])}</td>'
-        + (f'<td>{w["b"]:.2f}</td><td>{w["r2"]:.2f}</td><td>{_fmt(w["eur"])}</td>'
-           f'<td>{w["warnings"] or ""}</td>' if "eur" in w else f'<td colspan="4">{escape(w["status"])}</td>')
-        + "</tr>"
-        for w in result["wells"])
-    well_table = (f'<details class="fc-wells-table"><summary>Every well ({chosen})</summary>'
-                  '<div class="fc-scroll"><table class="fc-table fc-compare"><tr><th>Well (opens its own fit)</th>'
-                  f'<th>Start</th><th>b</th><th>R²</th><th>EUR, {escape(units["volume"])}</th><th>Warnings</th></tr>'
-                  f'{well_rows}</table></div></details>')
 
     if result["warnings"]:
         warnings = ('<div class="fc-warnings" role="note"><h3>Check before you trust this</h3><ul>'
@@ -180,7 +170,6 @@ def results_html(result: dict, payload: FieldPageRequest) -> str:
   {type_section}
   {vintage_table}
   {warnings}
-  {well_table}
 </div>"""
 
 
@@ -189,15 +178,12 @@ def _error_html(message: str) -> str:
 
 
 def _request_from_query(params) -> FieldPageRequest:
-    values = {k: v for k, v in params.items() if v != "" and k != "well"}
+    values = {k: v for k, v in params.items() if v != ""}
     for flag in ("allow_high_b", "normalize"):
         if flag in values:
             values[flag] = values[flag] in {"on", "true", "1"}
     if values.get("years_ahead") == "all":
         values["years_ahead"] = None
-    wells = params.getlist("well")
-    if wells:
-        values["wells"] = wells
     return FieldPageRequest(**values)
 
 
@@ -209,34 +195,16 @@ def _render(payload: FieldPageRequest) -> tuple[str, int]:
 
 
 def _form(payload: FieldPageRequest) -> str:
-    catalogue = load_catalogue()
-    group = catalogue["fields"].get(payload.field_id) or catalogue["fields"][DEFAULT_FIELD]
-    chosen = set(group.well_ids if payload.wells is None else payload.wells)
-    by_year = defaultdict(list)
-    for well_id in group.well_ids:
-        well = catalogue["wells"][well_id]
-        start = next((m for m, volume, _ in well.months if volume > 0), well.months[0][0])
-        by_year[start[:4]].append(well)
-    boxes = ""
-    for year, wells in sorted(by_year.items()):
-        items = "".join(
-            f'<label class="fc-check"><input type="checkbox" name="well" value="{escape(w.id, quote=True)}"'
-            f'{" checked" if w.id in chosen else ""}><span>{escape(w.name.split("/")[0].split()[-1])}</span></label>'
-            for w in wells)
-        boxes += f'<div class="fc-year"><b>{year}</b>{items}</div>'
+    fields = load_catalogue()["fields"]
+    selected = payload.field_id if payload.field_id in fields else DEFAULT_FIELD
+    choices = [(f.id, f"{f.name} ({len(f.well_ids)} wells)") for f in fields.values()]
     limit = "" if payload.economic_limit is None else f"{payload.economic_limit:g}"
     return f"""
 <form class="fc-form" id="{FORM_ID}" method="get" action="/forecast/field#results" data-results="/forecast/field/results">
-  <input type="hidden" name="field_id" value="{escape(group.id, quote=True)}">
   <fieldset>
-    <legend>Wells</legend>
-    <details class="fc-upload" id="fc-wells">
-      <summary><span id="fc-well-count">{len(chosen & set(group.well_ids))} of {len(group.well_ids)}</span> wells, by start year</summary>
-      <p class="sp-muted">Untick wells to leave them out. Labels are the bottom-hole locations.</p>
-      <div class="fc-actions"><button type="button" class="sp-button" data-wells="all">All</button>
-        <button type="button" class="sp-button" data-wells="none">None</button></div>
-      {boxes}
-    </details>
+    <legend>Field</legend>
+    <label class="fc-field"><span>Gas field (BC, public; every well in it)</span>
+      <select name="field_id">{_options(selected, choices)}</select></label>
   </fieldset>
   <fieldset>
     <legend>Fit (every well)</legend>
@@ -309,9 +277,10 @@ def field_page(request: Request):
   <p class="sp-eyebrow">Production forecasting</p>
   {page_tabs("field")}
   <h1>Field forecast and type curve</h1>
-  <p class="sp-lede">Thirty-five public Montney gas wells, drilled pad by pad from 2012 to 2019.
-    Each is fitted with a decline curve, the forecasts add up to the field, and the wells,
-    lined up at their peak month, give the type curve for the next one.</p>
+  <p class="sp-lede">Four public Montney gas fields, each one operator's development drilled
+    pad by pad since 2012. Pick a field: every well in it is fitted with a decline curve, the
+    forecasts add up to the field, and the wells, lined up at their peak month, give the type
+    curve for the next one.</p>
   <div class="fc-layout">
     {_form(payload)}
     <section class="fc-panel" id="results" aria-live="polite">{panel}</section>

@@ -222,8 +222,8 @@ def _warnings(runs, fitted, type_curve) -> tuple[str, ...]:
                      f"({failed[0].status}) and are left out of the forecast.")
     flagged = [r for r in fitted if r.result.warnings]
     if flagged and len(flagged) * 2 >= len(fitted):
-        notes.append(f"{len(flagged)} of {len(fitted)} well fits carry warnings; check them in the "
-                     "well table before trusting the total.")
+        notes.append(f"{len(flagged)} of {len(fitted)} well fits carry warnings (mostly b at its cap "
+                     "of 1, or months shut in), so treat the total as a screening estimate.")
     if fitted and len(fitted) < 5:
         notes.append("Fewer than five wells: the percentiles and the type curve rest on very little.")
     if type_curve and type_curve.fit and type_curve.fit_months < 24:

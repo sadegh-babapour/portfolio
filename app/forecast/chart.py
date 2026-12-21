@@ -99,9 +99,25 @@ VINTAGE_SLOTS = 8  # CSS classes fc-v1 .. fc-v8, in fixed year order (static/pag
 
 
 def vintage_class(index: int) -> str:
-    """Colour slot for the index-th vintage (oldest first). A ninth vintage would reuse a
-    colour, so years past the eighth share the last slot."""
+    """Colour slot for the index-th vintage band (oldest first); see vintage_bands."""
     return f"fc-v{min(index, VINTAGE_SLOTS - 1) + 1}"
+
+
+def vintage_bands(years) -> list[tuple[str, list[str]]]:
+    """Vintage years grouped into at most VINTAGE_SLOTS bands, oldest first: [(label, years)].
+    The palette has eight colours and a colour is never reused, so with more years the oldest
+    ones (usually the fewest wells) share the first band, labelled e.g. "2012-14"."""
+    years = sorted(str(y) for y in years)
+    extra = len(years) - VINTAGE_SLOTS
+    if extra <= 0:
+        return [(y, [y]) for y in years]
+    oldest = years[:extra + 1]
+    return [(f"{oldest[0]}-{oldest[-1][2:]}", oldest)] + [(y, [y]) for y in years[extra + 1:]]
+
+
+def vintage_class_of(years) -> dict[str, str]:
+    """{year: colour class}, with the oldest years folded as in vintage_bands."""
+    return {y: vintage_class(n) for n, (_, group) in enumerate(vintage_bands(years)) for y in group}
 
 
 def rollup_plot(result: dict, *, years_ahead: int | None = 10, x_axis: str = "time",
@@ -131,10 +147,12 @@ def rollup_plot(result: dict, *, years_ahead: int | None = 10, x_axis: str = "ti
     stacked = x_axis == "time" and y_scale == "linear"
     if stacked:
         base = [0.0] * len(months)
-        for n, (year, rates) in enumerate(sorted(result["rollup"]["by_vintage"].items())):
+        by_vintage = result["rollup"]["by_vintage"]
+        for n, (label, years) in enumerate(vintage_bands(by_vintage)):
+            rates = [sum(by_vintage[y][i] for y in years) for i in range(len(months))]
             top = [b + r for b, r in zip(base, rates)]
             series.append(Series("band", f"fc-layer {vintage_class(n)}",
-                                 [(xs[i], base[i], top[i]) for i in keep], label=year))
+                                 [(xs[i], base[i], top[i]) for i in keep], label=label))
             base = top
         series.append(Series("line", "fc-total", [(xs[i], roll["total"][i]) for i in keep]))
     else:
@@ -142,7 +160,7 @@ def rollup_plot(result: dict, *, years_ahead: int | None = 10, x_axis: str = "ti
         series.append(Series("line", "fc-forecast", [(xs[i], roll["total"][i]) for i in forecast_i], label="forecast"))
     if x_axis == "time":
         marks.append(Mark("fc-switch", x=last + 1, label="forecast →"))
-    aria = (f"{result['field']['name']}: field rate of {len(result['settings']['wells'])} wells, "
+    aria = (f"{result['field']['name']}: field rate of {result['field']['wells']} wells, "
             f"EUR {result['volumes']['eur']:,.0f} {volume_unit}.")
     return Plot(x=x, y=Axis("number", log=y_scale == "log", label=unit), series=series, marks=marks, aria=aria)
 
@@ -248,7 +266,7 @@ def wor_plot(result: dict, *, x_axis: str = "cumulative", y_axis: str = "wor") -
                                  label="forecast"))
     marks = []
     if limit > 0:
-        label = f"limit: {100 * limit / (1 + limit):.1f} % water" if cut else f"limit: WOR {limit:g}"
+        label = f"limit: {100 * limit / (1 + limit):.1f} % water" if cut else f"limit: WOR {limit:.3g}"
         marks.append(Mark("fc-limit", y=y_of(limit), label=label))
     if x_axis == "cumulative":
         x = Axis("number", label=f"cumulative oil, {volume}")
@@ -259,7 +277,7 @@ def wor_plot(result: dict, *, x_axis: str = "cumulative", y_axis: str = "wor") -
         shade = (fit_start, month_index(history[-1][0]) + 1)
     y = Axis("number", label="water cut, %", lo=0, hi=100) if cut else Axis("number", log=True, label="WOR")
     return Plot(x=x, y=y, series=series, marks=marks, shade=shade,
-                aria=f"{result['target']['name']}: water-oil ratio against "
+                aria=f"{result['field']['name']}: water-oil ratio against "
                      f"{'cumulative oil' if x_axis == 'cumulative' else 'date'}.")
 
 
@@ -299,4 +317,4 @@ def wor_rate_plot(result: dict, *, x_axis: str = "date", y_scale: str = "log") -
         x = Axis("month", lo=month_index(history[0][0]), hi=max(ends))
         marks.append(Mark("fc-switch", x=ends[0], label="forecast →"))
     return Plot(x=x, y=Axis("number", log=y_scale == "log", label=unit), series=series, marks=marks,
-                aria=f"{result['target']['name']}: oil rate with WOR and decline-curve forecasts.")
+                aria=f"{result['field']['name']}: oil rate with WOR and decline-curve forecasts.")

@@ -420,3 +420,7 @@ rect.esp-level-producing { opacity: 0.75; }
   .esp-string { transition: none; }
   .esp-page[data-state~="powered"] .esp-spin, .esp-page[data-state~="producing"] .esp-flow { animation: none; }
 }
+/* The Rive animation (static/esp.js) takes the drawing's place once it has loaded. */
+.esp-rive { display: none; width: 100%; max-width: 280px; aspect-ratio: 1 / 2; margin: 0 auto; }
+.esp-page.has-rive .esp-rive { display: block; }
+.esp-page.has-rive .esp-well { display: none; }

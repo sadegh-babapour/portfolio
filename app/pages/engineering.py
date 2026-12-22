@@ -2,13 +2,17 @@
 
 The ESP page works without JavaScript: the GET form re-renders the sizing on the server. With
 JavaScript, static/esp.js swaps the results panel as you type and drives the well picture: run in
-hole, power on, the rotation check and producing. The picture is an SVG stand-in until the Rive
-animation arrives (its contract: bizqlab-rive/contracts/esp.md, local only).
+hole, power on, the rotation check and producing. The picture is a Rive animation
+(static/rive/esp.riv; its contract is bizqlab-rive/contracts/esp.md, local only), drawn by the
+self-hosted runtime in static/rive/. The SVG drawing stays for no-JS, reduced motion and load failures.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import mimetypes
+from functools import lru_cache
 from html import escape
 
 from fastapi import Request
@@ -20,6 +24,17 @@ from app.engineering.esp import (MIN_INTAKE_PSI, PROBLEMS, REVERSE_HEAD_SHARE, T
                                   size)
 from app.forecast.api import check_rate
 from app.pages.static_site import STATIC_DIR, render_page, versioned_static
+
+RIVE_DIR = STATIC_DIR / "rive"
+mimetypes.add_type("application/octet-stream", ".riv")  # served as a download-safe binary, not text/plain
+
+
+@lru_cache(maxsize=None)
+def rive_url(name: str) -> str:
+    """/static/rive/<name> with a content hash, so a new export or runtime is never served stale."""
+    digest = hashlib.sha256((RIVE_DIR / name).read_bytes()).hexdigest()[:12]
+    return f"/static/rive/{name}?v={digest}"
+
 
 HUB_DESCRIPTION = ("Petroleum engineering tools on public data: decline-curve and water-oil-ratio "
                    "forecasts, and an ESP sizing page with a start-up rotation check.")
@@ -166,12 +181,15 @@ def results_html(s: Sizing) -> str:
     ))
     data = {"forward": {"shut_in": round(s.forward.shut_in_psi), "flow": round(s.forward.flow), "amps": round(s.forward.amps, 1)},
             "reverse": {"shut_in": round(s.reverse.shut_in_psi), "flow": round(s.reverse.flow), "amps": round(s.reverse.amps, 1)},
-            "rate": round(w.rate), "water_cut": w.water_cut}
+            "rate": round(w.rate), "water_cut": w.water_cut,
+            # For the animation's depth scale (contracts/esp.md): the same scale as well_svg.
+            "depths": {"perf": w.perf_depth, "pump": w.pump_depth, "producing": w.fluid_level,
+                       "static": w.static_level}}
     return f"""
 <div class="esp-results" data-esp="{escape(json.dumps(data), quote=True)}">
   <div class="esp-stage">
     <figure class="esp-figure">{well_svg(s)}
-      <figcaption class="sp-muted">A stand-in drawing; an animated version is on the way.</figcaption></figure>
+      <figcaption class="sp-muted">Cut-away of the well, roughly to depth.</figcaption></figure>
     <div class="esp-side">
       <div class="fc-tiles esp-tiles">{tile_html}</div>
       {warning_html}
@@ -287,7 +305,8 @@ def esp_page(request: Request):
                  + render_results(payload)[0])
     script = versioned_static(STATIC_DIR / "esp.js")
     body = f"""
-<div class="sp-wrap sp-page fc-page esp-page" data-state="">
+<div class="sp-wrap sp-page fc-page esp-page" data-state=""
+     data-rive-js="{rive_url("rive.js")}" data-rive-wasm="{rive_url("rive.wasm")}" data-rive-file="{rive_url("esp.riv")}">
   <p class="sp-eyebrow"><a href="/engineering">Engineering</a> · Artificial lift</p>
   <h1>Size an ESP, then check it turns the right way</h1>
   <p class="sp-lede">An electric submersible pump lifts fluid from deep in the well. Set the well up, see the

@@ -144,11 +144,20 @@ class PageTests(unittest.TestCase):
         html = response.body.decode()
         self.assertEqual(response.status_code, 200)
         data = json.loads(unescape(re.search(r'data-esp="([^"]+)"', html)[1]))
-        self.assertEqual(set(data), {"forward", "reverse", "rate", "water_cut"})
+        self.assertEqual(set(data), {"forward", "reverse", "rate", "water_cut", "depths"})
+        self.assertEqual(data["depths"], {"perf": 7000, "pump": 6500, "producing": 4500, "static": 1500})
         self.assertGreater(data["forward"]["shut_in"], data["reverse"]["shut_in"])
         bad = page.esp_results(page.EspRequest(fluid_level=7000), request())
         self.assertEqual(bad.status_code, 400)
         self.assertIn(escape(esp.PROBLEMS["dry"]), bad.body.decode())  # a fixed sentence, not exception text
+
+    def test_rive_assets_are_versioned_and_present(self):
+        html = page.esp_page(request()).body.decode()
+        for name in ("rive.js", "rive.wasm", "esp.riv"):
+            with self.subTest(name=name):
+                self.assertTrue((page.RIVE_DIR / name).is_file())
+                self.assertRegex(html, rf'data-rive-[a-z]+="/static/rive/{re.escape(name)}\?v=[0-9a-f]{{12}}"')
+        self.assertIn("<svg class=\"esp-well\"", html)  # the drawing stays for no-JS and failures
 
     def test_hub_links_every_tool(self):
         html = page.engineering_hub(request("/engineering")).body.decode()

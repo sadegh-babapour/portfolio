@@ -3,6 +3,8 @@
 //   2. the well picture is driven: run in hole, power on, the rotation check and producing.
 // The picture's state lives on the page element (data-state), so it survives a panel swap.
 // The wiring is picked at random and kept hidden, as on a real start-up: the gauges tell you.
+//   3. the Rive animation (static/rive/esp.riv, contract bizqlab-rive/contracts/esp.md) replaces
+//      the SVG drawing once it has loaded. It mirrors `state`; it never decides anything.
 (() => {
   const page = document.querySelector(".esp-page");
   const form = document.getElementById("esp-form");
@@ -116,6 +118,7 @@
     } else {
       text += " The wiring is right now.";
     }
+    if (rivePlayer) text += " The picture now shows which way the pump really turns.";
     return text;
   }
 
@@ -173,6 +176,8 @@
       button.toggleAttribute("aria-current", button.dataset.step === stage);
     });
     paintRuns();
+    placeCanvas();
+    driveRive();
   }
 
   const actions = {
@@ -242,7 +247,107 @@
     paint();
   });
 
+  // --- the Rive animation -------------------------------------------------------------------------
+  // Loaded after the page is usable. Until it has drawn, or if it can't (no WebAssembly, a missing
+  // file, reduced motion), the SVG drawing stays. The canvas outlives panel swaps: each new panel's
+  // figure gets the same canvas back, so the animation keeps its state.
+  const REVERSE_SHARE = 0.35; // the animation's own scaling when `reversed` is set (contract)
+  let rivePlayer = null; // { instance, vm } once loaded
+  const canvas = document.createElement("canvas");
+  canvas.className = "esp-rive";
+  canvas.setAttribute("role", "img");
+
+  // The rotation check is a quiz: the real direction shows only after the two-run verdict.
+  function revealed() {
+    const r = state.runs;
+    return r.length >= 2 && r[0].reversed !== r[1].reversed;
+  }
+
+  function placeCanvas() {
+    const figure = panel.querySelector(".esp-figure");
+    if (!rivePlayer || !figure) {
+      page.classList.remove("has-rive");
+      return;
+    }
+    if (canvas.parentNode !== figure) {
+      figure.prepend(canvas);
+      const svg = figure.querySelector(".esp-well");
+      canvas.setAttribute("aria-label", "Animated " + (svg ? svg.getAttribute("aria-label") : "cut-away of the well"));
+      page.classList.add("has-rive");
+      rivePlayer.instance.resizeDrawingSurfaceToCanvas();
+    }
+  }
+
+  function driveRive() {
+    const d = data();
+    if (!rivePlayer || !d) return;
+    const vm = rivePlayer.vm;
+    const set = (kind, name, value) => {
+      const property = vm[kind](name);
+      if (property) property.value = value;
+    };
+    // Depths as a percentage of the drawn depth, the same scale as the SVG (well_svg).
+    const deepest = Math.max(d.depths.perf, d.depths.pump) * 1.08;
+    const pct = (feet) => Math.max(0, Math.min(100, (100 * feet) / deepest));
+    set("number", "waterCut", d.water_cut);
+    set("number", "pumpDepth", pct(d.depths.pump));
+    set("number", "perfDepth", pct(d.depths.perf));
+    set("number", "staticLevel", pct(d.depths.static));
+    set("number", "producingLevel", pct(d.depths.producing));
+    set("boolean", "runIn", state.runIn);
+    set("boolean", "motorOn", state.powered);
+    // Flow is the forward reading as % of the design rate (100 once producing); the animation
+    // scales it down itself when `reversed` is set. Before the verdict `reversed` stays false and
+    // the slower oil is the only clue, just as the gauges are.
+    const forward = state.producing ? 100 : Math.min(150, (100 * d.forward.flow) / Math.max(d.rate, 1));
+    const show = revealed();
+    set("boolean", "reversed", show && state.reversed);
+    set("number", "flow", !show && state.reversed ? forward * REVERSE_SHARE : forward);
+  }
+
+  function loadRive() {
+    const { riveJs, riveWasm, riveFile } = page.dataset;
+    if (!riveJs || typeof WebAssembly !== "object") return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const script = document.createElement("script");
+    script.src = riveJs;
+    script.async = true;
+    script.onload = () => {
+      try {
+        rive.RuntimeLoader.setWasmUrl(riveWasm);
+        // No CDN fallback (the runtime defaults to jsdelivr): if our WASM fails, the drawing stays.
+        if (rive.RuntimeLoader.setWasmFallbackUrl) rive.RuntimeLoader.setWasmFallbackUrl(null);
+        const instance = new rive.Rive({
+          src: riveFile,
+          canvas,
+          artboard: "ESP",
+          stateMachines: "Main",
+          autoplay: true,
+          autoBind: true,
+          onLoad: () => {
+            const vm = instance.viewModelInstance;
+            if (!vm || !vm.boolean("runIn")) {
+              instance.cleanup(); // not the file the page expects: keep the drawing
+              return;
+            }
+            rivePlayer = { instance, vm };
+            paint();
+          },
+          onLoadError: () => instance.cleanup(),
+        });
+      } catch (error) {
+        // Keep the SVG drawing.
+      }
+    };
+    document.head.appendChild(script);
+  }
+
+  window.addEventListener("resize", () => {
+    if (rivePlayer && canvas.isConnected) rivePlayer.instance.resizeDrawingSurfaceToCanvas();
+  });
+
   paint();
+  loadRive();
   // Slide the string only on clicks, not from its depth to surface when the page loads.
   requestAnimationFrame(() => requestAnimationFrame(() => page.classList.add("esp-ready")));
 })();

@@ -16,7 +16,8 @@ from fastapi.responses import HTMLResponse
 from nicegui import app as fastapi_app
 from pydantic import BaseModel, Field, ValidationError
 
-from app.engineering.esp import MIN_INTAKE_PSI, REVERSE_HEAD_SHARE, TUBING, Sizing, Well, size
+from app.engineering.esp import (MIN_INTAKE_PSI, PROBLEMS, REVERSE_HEAD_SHARE, TUBING, Sizing, Well, problem,
+                                  size)
 from app.forecast.api import check_rate
 from app.pages.static_site import STATIC_DIR, render_page, versioned_static
 
@@ -201,11 +202,15 @@ def _error_html(message: str) -> str:
 
 
 def render_results(payload: EspRequest) -> tuple[str, int]:
+    """The panel, or a fixed message. An exception's own text never reaches the visitor."""
+    well = payload.well()
+    key = problem(well)
+    if key:
+        return _error_html(PROBLEMS[key]), 400
     try:
-        return results_html(size(payload.well())), 200
-    except ValueError as exc:
-        text = str(exc)
-        return _error_html(text[0].upper() + text[1:] + "."), 400
+        return results_html(size(well)), 200
+    except (ValueError, ArithmeticError):
+        return _error_html("These numbers could not be sized. Check the well settings."), 400
 
 
 # --- the pages -------------------------------------------------------------------------------------

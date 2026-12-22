@@ -147,15 +147,33 @@ def flow_at(stages: int, pump: PumpSeries, well: Well, gradient: float, share: f
     return low
 
 
-def size(well: Well) -> Sizing:
+# Wells the model can't size, as fixed sentences: the page shows these, never an exception's text.
+PROBLEMS = {
+    "tubing": "Unknown tubing size.",
+    "dry": "The fluid level must be above the pump, or the pump runs dry. Set the pump deeper or the fluid level shallower.",
+    "static": "The static level (shut in) must be at or above the producing level: a well draws down when it produces.",
+    "rate": "The rate is beyond what the pump can move at any head.",
+}
+
+
+def problem(well: Well) -> str | None:
+    """The PROBLEMS key for a well that can't be sized, or None."""
     if well.tubing not in TUBING:
-        raise ValueError("unknown tubing size")
+        return "tubing"
     if well.fluid_level >= well.pump_depth:
-        raise ValueError("the fluid level must be above the pump, or the pump runs dry. "
-                         "Set the pump deeper or the fluid level shallower")
+        return "dry"
     if well.static_level > well.fluid_level:
-        raise ValueError("the static level (shut in) must be at or above the producing level: "
-                         "a well draws down when it produces")
+        return "static"
+    if choose_pump(well.rate).head(well.rate) <= 0:
+        return "rate"
+    return None
+
+
+def size(well: Well) -> Sizing:
+    """The sizing; raises ValueError (with a PROBLEMS sentence) for a well problem() refuses."""
+    key = problem(well)
+    if key:
+        raise ValueError(PROBLEMS[key])
     wc = well.water_cut / 100
     sg = wc * BRINE_SG + (1 - wc) * oil_sg(well.api)
     gradient = PSI_PER_FT_WATER * sg
@@ -171,8 +189,6 @@ def size(well: Well) -> Sizing:
                         f"({PUMPS[0].low:,.0f}–{PUMPS[-1].high:,.0f}); the nearest is used and will wear fast "
                         "(downthrust below the range, upthrust above it).")
     head_per_stage = pump.head(well.rate)
-    if head_per_stage <= 0:
-        raise ValueError("the rate is beyond what the pump can move at any head")
     stages = math.ceil(tdh / head_per_stage)
     if stages > MAX_STAGES:
         warnings.append(f"{stages} stages is more than one string usually holds ({MAX_STAGES}); "

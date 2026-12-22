@@ -4,7 +4,7 @@ import json
 import math
 import re
 import unittest
-from html import unescape
+from html import escape, unescape
 
 from starlette.requests import Request
 
@@ -97,6 +97,9 @@ class WarningTests(unittest.TestCase):
             size(Well(fluid_level=7000))
         with self.assertRaisesRegex(ValueError, "static level"):
             size(Well(static_level=5000))
+        self.assertEqual(esp.problem(Well(fluid_level=7000)), "dry")
+        self.assertEqual(esp.problem(Well(rate=6000)), "rate")
+        self.assertIsNone(esp.problem(Well()))
 
     def test_warnings(self):
         cases = ((Well(pump_depth=7500, perf_depth=7000), "below the perforations"),
@@ -145,6 +148,7 @@ class PageTests(unittest.TestCase):
         self.assertGreater(data["forward"]["shut_in"], data["reverse"]["shut_in"])
         bad = page.esp_results(page.EspRequest(fluid_level=7000), request())
         self.assertEqual(bad.status_code, 400)
+        self.assertIn(escape(esp.PROBLEMS["dry"]), bad.body.decode())  # a fixed sentence, not exception text
 
     def test_hub_links_every_tool(self):
         html = page.engineering_hub(request("/engineering")).body.decode()

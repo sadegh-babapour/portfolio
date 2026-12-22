@@ -9,11 +9,10 @@ the well actually produced (what it can do when on, useful to see past shut-ins)
 """
 from __future__ import annotations
 
-import csv
-import io
 import json
+import re
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 
@@ -29,7 +28,11 @@ FIELD_FACTOR = {"e3m3": ("Mcf", 35.3147), "m3": ("bbl", 6.28981)}
 
 MAX_UPLOAD_BYTES = 200_000
 MAX_UPLOAD_MONTHS = 1200
-DATE_FORMATS = ("%Y-%m-%d", "%Y-%m", "%Y/%m/%d", "%Y/%m", "%m/%d/%Y", "%d/%m/%Y")
+# The one upload format (parse_upload): a header, then date,rate lines.
+UPLOAD_HEADER = "date,rate"
+UPLOAD_EXAMPLE = "2020-01,125.5"
+UPLOAD_DATE = re.compile(r"([0-9]{4})-([0-9]{2})(?:-([0-9]{2}))?")
+UPLOAD_RATE = re.compile(r"[0-9]+(?:\.[0-9]*)?|\.[0-9]+")
 
 
 @dataclass(frozen=True)
@@ -140,37 +143,48 @@ def _month(text: str) -> date:
 
 
 def parse_upload(text: str, *, factor: float = 1.0) -> list[Month]:
-    """A visitor's CSV: a date column and a rate column (volume per day), header optional.
-    Daily or monthly rows; rows in the same month are averaged. Missing months count as
-    zero. Nothing is stored."""
+    """A visitor's file, held to one strict format (the same for .csv and .txt):
+
+        date,rate
+        2020-01,125.5
+        2020-02,118
+
+    The first line is exactly ``date,rate``. Every other line is a date and a rate per day,
+    separated by one comma. Dates are ``YYYY-MM`` (monthly) or ``YYYY-MM-DD`` (daily), one
+    style for the whole file, in order, never repeated; daily rows in the same month are
+    averaged. Rates are plain numbers, zero or more. Anything else is refused with the line
+    number, never guessed (03/04/2020 could be March or April). Missing months count as zero.
+    Nothing is stored."""
     if len(text.encode("utf-8")) > MAX_UPLOAD_BYTES:
         raise ValueError(f"the file is over {MAX_UPLOAD_BYTES // 1000} KB")
-    sample = text[:2048]
-    try:
-        dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
-    except csv.Error:
-        dialect = csv.excel
+    if "\x00" in text or text.startswith("PK"):
+        raise ValueError("this is not a text file (an Excel workbook?). Save it as CSV and try again")
+    lines = text.removeprefix("\ufeff").splitlines()
+    while lines and not lines[-1].strip():
+        lines.pop()  # blank lines at the end are fine
+    if not lines:
+        raise ValueError("the file is empty")
+    header = lines[0].strip().lower()
+    if header != UPLOAD_HEADER:
+        raise ValueError(f"line 1 must be exactly '{UPLOAD_HEADER}' (found '{_clip(lines[0])}')")
+    if len(lines) == 1:
+        raise ValueError(f"no data rows under the header. Example row: {UPLOAD_EXAMPLE}")
     sums: dict[date, list[float]] = {}
-    for line_number, row in enumerate(csv.reader(io.StringIO(text), dialect), start=1):
-        cells = [c.strip() for c in row if c.strip()]
-        if not cells:
-            continue
-        if len(cells) < 2:
-            raise ValueError(f"line {line_number}: expected a date and a rate")
-        when = _parse_date(cells[0])
-        try:
-            rate = float(cells[1].replace(",", ""))
-        except ValueError:
-            rate = None
-        if when is None or rate is None:
-            if line_number == 1:
-                continue  # a header row
-            raise ValueError(f"line {line_number}: could not read '{cells[0]}, {cells[1]}' as a date and a rate")
-        if rate < 0:
-            raise ValueError(f"line {line_number}: the rate is negative")
+    style = None
+    previous = None
+    for line_number, line in enumerate(lines[1:], start=2):
+        when, rate, row_style = _upload_row(line, line_number)
+        if style is None:
+            style = row_style
+        elif row_style != style:
+            first = "YYYY-MM" if style == "monthly" else "YYYY-MM-DD"
+            raise ValueError(f"line {line_number}: '{_clip(line)}' mixes date styles; this file uses {first}")
+        if previous is not None and when <= previous:
+            what = "repeats" if when == previous else "comes before"
+            raise ValueError(f"line {line_number}: the date {when.isoformat()[:7 if style == 'monthly' else 10]} "
+                             f"{what} the line above; dates must go up, each once")
+        previous = when
         sums.setdefault(date(when.year, when.month, 1), []).append(rate)
-    if not sums:
-        raise ValueError("no rows with a date and a rate")
     first, last = min(sums), max(sums)
     span = months_between(first, last) + 1
     if span > MAX_UPLOAD_MONTHS:
@@ -184,10 +198,37 @@ def parse_upload(text: str, *, factor: float = 1.0) -> list[Month]:
     return history
 
 
-def _parse_date(text: str) -> date | None:
-    for fmt in DATE_FORMATS:
-        try:
-            return datetime.strptime(text, fmt).date()
-        except ValueError:
-            continue
-    return None
+def _upload_row(line: str, line_number: int) -> tuple[date, float, str]:
+    """One data line: (date, rate, "monthly" or "daily"), or a ValueError naming the line."""
+    where = f"line {line_number}"
+    if not line.strip():
+        raise ValueError(f"{where} is empty. Every line needs a date and a rate, e.g. {UPLOAD_EXAMPLE}")
+    cells = line.split(",")
+    if len(cells) != 2:
+        hint = "; use a comma between the date and the rate" if (";" in line or "\t" in line) else ""
+        raise ValueError(f"{where}: '{_clip(line)}' needs exactly two values, a date and a rate{hint}. "
+                         f"Example: {UPLOAD_EXAMPLE}")
+    date_text, rate_text = cells[0].strip(), cells[1].strip()
+    match = UPLOAD_DATE.fullmatch(date_text)
+    when = None
+    if match:
+        year, month, day = int(match[1]), int(match[2]), int(match[3] or 1)
+        if 1900 <= year <= 2100:
+            try:
+                when = date(year, month, day)
+            except ValueError:
+                when = None
+    if when is None:
+        raise ValueError(f"{where}: '{_clip(date_text)}' is not a date written YYYY-MM or YYYY-MM-DD. "
+                         f"Example: {UPLOAD_EXAMPLE}")
+    if rate_text.startswith("-") and UPLOAD_RATE.fullmatch(rate_text[1:]):
+        raise ValueError(f"{where}: the rate is negative")
+    if not UPLOAD_RATE.fullmatch(rate_text):
+        raise ValueError(f"{where}: '{_clip(rate_text)}' is not a plain number (digits and one dot, "
+                         f"no thousands separators). Example: {UPLOAD_EXAMPLE}")
+    return when, float(rate_text), "daily" if match[3] else "monthly"
+
+
+def _clip(text: str, size: int = 40) -> str:
+    text = text.strip()
+    return text if len(text) <= size else text[:size] + "…"

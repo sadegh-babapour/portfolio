@@ -83,7 +83,7 @@ class FitRequest(BaseModel):
     allow_high_b: bool = False
     terminal_decline_pct: float = Field(default=DEFAULT_TERMINAL_DECLINE_PCT, ge=0, lt=100)
     economic_limit: float | None = Field(default=None, gt=0, le=1e9)  # in the display unit
-    units: str = Field(default="metric", pattern="^(metric|field)$")
+    units: str = Field(default="field", pattern="^(metric|field)$")
     basis: str = Field(default="calendar", pattern="^(calendar|producing)$")
     fit_start: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}$")
     # Months taken out of the fit while cleaning the data: "2015-03, 2016-01..2016-06".
@@ -308,7 +308,7 @@ class FieldRequest(BaseModel):
     allow_high_b: bool = False
     terminal_decline_pct: float = Field(default=DEFAULT_TERMINAL_DECLINE_PCT, ge=0, lt=100)
     economic_limit: float | None = Field(default=None, gt=0, le=1e9)  # per well, display unit
-    units: str = Field(default="metric", pattern="^(metric|field)$")
+    units: str = Field(default="field", pattern="^(metric|field)$")
     basis: str = Field(default="calendar", pattern="^(calendar|producing)$")
     stat: str = Field(default="mean", pattern="^(mean|p50)$")
     normalize: bool = False  # type curve on rate / peak rate
@@ -442,7 +442,7 @@ class WorRequest(BaseModel):
     oil_limit: float | None = Field(default=None, gt=0, le=1e9)  # display unit per day
     liquid_rate: float | None = Field(default=None, gt=0, le=1e9)  # display unit per day; None = last 6 months
     fit_start: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}$")
-    units: str = Field(default="metric", pattern="^(metric|field)$")
+    units: str = Field(default="field", pattern="^(metric|field)$")
 
 
 def _month(text: str) -> date:

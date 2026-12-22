@@ -34,7 +34,7 @@ DEFAULT_WELL = "32256-00"
 MODEL_LABELS = {"exponential": "Exponential (b = 0)", "hyperbolic": "Hyperbolic (b fitted)",
                 "harmonic": "Harmonic (b = 1)"}
 MODEL_SHORT = {"exponential": "Exponential", "hyperbolic": "Hyperbolic", "harmonic": "Harmonic"}
-UNIT_CHOICES = (("metric", "Metric"), ("field", "Field"))
+UNIT_CHOICES = (("field", "Field"), ("metric", "Metric"))
 BASIS_CHOICES = (("calendar", "Calendar day"), ("producing", "Producing day"))
 
 
@@ -298,10 +298,13 @@ def _form(payload: ResultsRequest) -> str:
       <select name="well_id" id="fc-well">{groups}</select></label>
     <details class="fc-upload" id="fc-upload">
       <summary>Or upload your own CSV</summary>
-      <p class="sp-muted">Two columns: date and rate per day, in the units chosen below. Daily or
-        monthly rows; a header row is fine. Up to 200 KB. The file is read in your browser,
-        sent once for the fit, and never stored. Needs JavaScript.</p>
-      <label class="fc-field"><span>File</span><input type="file" id="fc-file" accept=".csv,.txt,text/csv"></label>
+      <p class="sp-muted">A .csv or .txt file in one format: the first line is <code>date,rate</code>,
+        then one line per month (<code>2020-01,125.5</code>) or per day (<code>2020-01-15,125.5</code>),
+        dates in order, rates per day in the units chosen below. Commas only, plain numbers, no
+        Excel files. Up to 200 KB. The file is read in your browser, sent once for the fit, and
+        never stored. Needs JavaScript.
+        <a href="/static/forecast-template.csv" download="forecast-template.csv">Download a template</a>.</p>
+      <label class="fc-field"><span>File</span><input type="file" id="fc-file" accept=".csv,.txt,text/csv,text/plain"></label>
       {segmented("product", "Product", (("gas", "Gas"), ("oil", "Oil")), payload.product)}
       <button type="button" class="sp-button" id="fc-clear-upload" hidden>Back to the example wells</button>
     </details>

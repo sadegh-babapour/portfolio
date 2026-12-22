@@ -4,6 +4,7 @@ app/forecast/data.py): readable without JavaScript, honest about weak fits, safe
 import json
 import re
 import unittest
+from pathlib import Path
 
 from fastapi import HTTPException
 from starlette.requests import Request
@@ -62,28 +63,70 @@ class CatalogueTests(unittest.TestCase):
 
 
 class UploadTests(unittest.TestCase):
-    def test_monthly_csv_with_header(self):
-        text = "date,rate\n2020-01-01,100\n2020-02-01,90\n2020-04-01,75\n"
-        history = parse_upload(text)
+    """The one upload format: 'date,rate', then YYYY-MM or YYYY-MM-DD lines (app/forecast/data.py)."""
+
+    def test_monthly_rows(self):
+        history = parse_upload("date,rate\n2020-01,100\n2020-02,90\n2020-04,75\n")
         self.assertEqual([m.rate for m in history], [100.0, 90.0, 0.0, 75.0])  # March missing = 0
         self.assertAlmostEqual(history[0].volume, 3100.0)
 
     def test_daily_rows_are_averaged_per_month(self):
-        text = "\n".join(f"2021-05-{d:02d},{100 + d}" for d in range(1, 32))
+        text = "date,rate\n" + "\n".join(f"2021-05-{d:02d},{100 + d}" for d in range(1, 32))
         history = parse_upload(text)
         self.assertEqual(len(history), 1)
         self.assertAlmostEqual(history[0].rate, 116.0)
 
-    def test_semicolons_and_other_date_formats(self):
-        self.assertEqual(len(parse_upload("2020/01;50\n2020/02;45\n")), 2)
-        self.assertEqual(len(parse_upload("01/15/2020,50\n02/15/2020,45\n")), 2)
+    def test_harmless_variations_pass(self):
+        for text in ("\ufeffdate,rate\n2020-01,50\n",          # a byte-order mark (Excel's CSV UTF-8)
+                     "date,rate\r\n2020-01,50\r\n2020-02,45\r\n",  # Windows line ends
+                     "Date,Rate\n2020-01, 50\n\n\n",          # header case, spaces, blank lines at the end
+                     "date,rate\n2020-01,0\n2020-02,.5\n2020-03,7.\n"):
+            with self.subTest(text=text):
+                self.assertGreaterEqual(len(parse_upload(text)), 1)
 
-    def test_bad_files_are_refused_with_a_reason(self):
-        for text, reason in (("", "no rows"), ("date,rate\n2020-01,abc\n", "line 2"),
-                             ("2020-01,-5\n", "negative"), ("2020-01\n", "expected a date"),
-                             ("x" * (MAX_UPLOAD_BYTES + 1), "KB")):
-            with self.assertRaisesRegex(ValueError, reason):
-                parse_upload(text)
+    def test_the_template_passes(self):
+        text = (Path(__file__).resolve().parents[1] / "static" / "forecast-template.csv").read_text()
+        self.assertEqual(len(parse_upload(text)), 36)
+
+    def test_bad_files_are_refused_with_the_line(self):
+        cases = (
+            ("", "empty"),
+            ("\n\n", "empty"),
+            ("date,rate\n", "no data rows"),
+            ("2020-01,50\n", "line 1 must be exactly 'date,rate'"),       # no header
+            ("date;rate\n2020-01;50\n", "line 1 must be"),
+            ("date,rate,wells\n2020-01,50,3\n", "line 1 must be"),
+            ("date,rate\n2020-01;50\n", "line 2: .*use a comma"),
+            ("date,rate\n2020-01\t50\n", "line 2: .*use a comma"),
+            ("date,rate\n2020-01,50,3\n", "line 2: .*exactly two values"),
+            ("date,rate\n2020-01,\"1,234\"\n", "line 2: .*exactly two values"),
+            ("date,rate\n2020-01,50\n\n2020-02,45\n", "line 3 is empty"),
+            ("date,rate\n03/04/2020,50\n", "line 2: '03/04/2020' is not a date"),  # never guessed
+            ("date,rate\n2020/01,50\n", "line 2: .*not a date"),
+            ("date,rate\n2020-13,50\n", "line 2: .*not a date"),
+            ("date,rate\n2021-02-30,50\n", "line 2: .*not a date"),
+            ("date,rate\n1850-01,50\n", "line 2: .*not a date"),
+            ("date,rate\n2020-01,50\n2020-02-01,45\n", "line 3: .*mixes date styles"),
+            ("date,rate\n2020-02,50\n2020-01,45\n", "line 3: .*comes before"),
+            ("date,rate\n2020-01,50\n2020-01,45\n", "line 3: .*repeats"),
+            ("date,rate\n2020-01-05,50\n2020-01-05,45\n", "line 3: .*repeats"),
+            ("date,rate\n2020-01,abc\n", "line 2: 'abc' is not a plain number"),
+            ("date,rate\n2020-01,\n", "line 2: .*not a plain number"),
+            ("date,rate\n2020-01,1e3\n", "line 2: .*not a plain number"),
+            ("date,rate\n2020-01,-5\n", "line 2: the rate is negative"),
+            ("PK\x03\x04[Content_Types].xml", "not a text file"),            # an .xlsx
+            ("date,rate\n2020-01,5\x000\n", "not a text file"),
+            ("date,rate\n0001-01,1\n2100-12,1\n", "line 2: .*not a date"),
+            ("x" * (MAX_UPLOAD_BYTES + 1), "KB"),
+        )
+        for text, reason in cases:
+            with self.subTest(text=text[:40]):
+                with self.assertRaisesRegex(ValueError, reason):
+                    parse_upload(text)
+
+    def test_long_spans_are_refused(self):
+        with self.assertRaisesRegex(ValueError, "spans more than"):
+            parse_upload("date,rate\n1900-01,1\n2100-12,1\n")
 
 
 class ApiTests(unittest.TestCase):
@@ -91,7 +134,7 @@ class ApiTests(unittest.TestCase):
         api.limiter.hits.clear()
 
     def test_fit_of_an_example_well(self):
-        result = api.run_fit(api.FitRequest(well_id="32256-00"))
+        result = api.run_fit(api.FitRequest(well_id="32256-00", units="metric"))
         self.assertEqual(result["units"], {"rate": "e3m3/d", "volume": "e3m3", "system": "metric"})
         self.assertAlmostEqual(result["fit"]["b"], 0.76, delta=0.05)
         self.assertGreater(result["fit"]["r2"], 0.95)
@@ -102,8 +145,8 @@ class ApiTests(unittest.TestCase):
         json.dumps(result)  # serialisable: no NaN, dates or numpy types
 
     def test_field_units_convert_the_default_limit_and_volumes(self):
-        metric = api.run_fit(api.FitRequest(well_id="32256-00"))
-        field = api.run_fit(api.FitRequest(well_id="32256-00", units="field"))
+        metric = api.run_fit(api.FitRequest(well_id="32256-00", units="metric"))
+        field = api.run_fit(api.FitRequest(well_id="32256-00"))  # field units are the default
         self.assertEqual(field["units"]["rate"], "Mcf/d")
         self.assertAlmostEqual(field["settings"]["economic_limit"], 3.0 * 35.3147)
         self.assertAlmostEqual(field["volumes"]["eur"] / metric["volumes"]["eur"], 35.3147, delta=0.01)
@@ -126,11 +169,11 @@ class ApiTests(unittest.TestCase):
         self.assertTrue(any("producing day" in w for w in result["warnings"]))
 
     def test_upload_fit(self):
-        rows = "\n".join(f"{2019 + i // 12}-{i % 12 + 1:02d}-01,{500 * (1 + 0.8 * i / 12) ** -2:.3f}"
+        rows = "date,rate\n" + "\n".join(f"{2019 + i // 12}-{i % 12 + 1:02d},{500 * (1 + 0.8 * i / 12) ** -2:.3f}"
                          for i in range(48))
         result = api.run_fit(api.FitRequest(csv=rows, product="oil"))
         self.assertEqual(result["well"]["name"], "Your upload")
-        self.assertEqual(result["units"]["rate"], "m3/d")
+        self.assertEqual(result["units"]["rate"], "bbl/d")  # the rates are read in the chosen unit
         self.assertAlmostEqual(result["fit"]["b"], 0.5, delta=0.03)
 
     def test_errors_are_plain_messages(self):
@@ -163,6 +206,26 @@ class ApiTests(unittest.TestCase):
 
 
 class PageTests(unittest.TestCase):
+    def test_field_units_by_default_on_all_three_pages(self):
+        from app.pages import forecast_field, forecast_water
+        for render, path, unit in ((page.forecast_page, "/forecast", "Mcf/d"),
+                                   (forecast_field.field_page, "/forecast/field", "Mcf/d"),
+                                   (forecast_water.water_page, "/forecast/water", "bbl/d")):
+            with self.subTest(path=path):
+                api.limiter.hits.clear()
+                html = render(request(path=path)).body.decode()
+                self.assertRegex(html, r'value="field"[^>]*checked')
+                self.assertIn(unit, html)
+        api.limiter.hits.clear()
+        html = page.forecast_page(request(query=b"well_id=32256-00&units=metric")).body.decode()
+        self.assertIn("e3m3/d", html)  # an old link that says metric stays metric
+
+    def test_upload_help_names_the_format_and_links_the_template(self):
+        html = page.forecast_page(request()).body.decode()
+        self.assertIn("<code>date,rate</code>", html)
+        self.assertIn('href="/static/forecast-template.csv" download', html)
+        self.assertIn('accept=".csv,.txt,text/csv,text/plain"', html)
+
     @classmethod
     def setUpClass(cls):
         response = page.forecast_page(request())

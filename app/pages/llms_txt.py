@@ -39,6 +39,8 @@ def llms_text() -> str:
         "",
         f"- [Home]({base}/): services and how I work",
         f"- [Projects]({base}/projects): case studies with problem, result and limits",
+        f"- [Engineering]({base}/engineering): hub for the petroleum engineering tools below",
+        f"- [ESP sizing]({base}/engineering/esp): electric submersible pump sizing in field units (total dynamic head, stages, motor hp) and a start-up rotation check (works without JavaScript)",
         f"- [Production forecast]({base}/forecast): Arps decline curves on public BC Montney wells; EUR, 12/24-month volumes, fit warnings (works without JavaScript)",
         f"- [Field forecast and type curve]({base}/forecast/field): 35 public Montney gas wells fitted, rolled up by vintage year, and a type curve with P10-P90 range (works without JavaScript)",
         f"- [Water-oil ratio forecast]({base}/forecast/water): 64 public Hay River heavy-oil wells; log WOR against cumulative oil extrapolated to a water-cut limit, oil forecast at constant fluid rate, compared with a decline curve (works without JavaScript)",

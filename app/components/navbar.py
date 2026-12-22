@@ -20,6 +20,7 @@ log = logging.getLogger(__name__)
 NAVIGATION = json.loads((CONTENT_DIR / 'navigation.json').read_text(encoding='utf-8'))
 NAV_LINKS = [tuple(link) for link in NAVIGATION['links']]
 ACCOUNT_LINK = tuple(NAVIGATION['account_link'])
+NAV_SECTIONS = NAVIGATION.get('sections', {})
 # Inserted into the theme scripts below in place of __PORTFOLIO_THEME__.
 THEME_JSON = json.dumps(NAVIGATION['theme'])
 # Header styles, shared with the transit map (frontend/src/PortfolioNav.jsx imports the
@@ -206,11 +207,19 @@ def header_html(request) -> str:
     current_path = request.url.path.rstrip('/') or '/' if request else ''
     account_link = account_link_for(request)
 
+    def is_current(path):
+        # The link's own page, a page under it, or a page in its section (navigation.json "sections").
+        own = path.rstrip('/') or '/'
+        if own == current_path:
+            return True
+        return own != '/' and any(current_path == p or current_path.startswith(p + '/')
+                                  for p in (own, *NAV_SECTIONS.get(own, ())))
+
     def render_links(items):
         return ''.join(
             f'<a href="{escape(path, quote=True)}"'
             f'{" class=\"portfolio-account-link\"" if path == ACCOUNT_LINK[1] else ""}'
-            f'{" aria-current=\"page\"" if (path.rstrip("/") or "/") == current_path else ""}'
+            f'{" aria-current=\"page\"" if is_current(path) else ""}'
             f'>{escape(label)}</a>'
             for label, path in items
         )

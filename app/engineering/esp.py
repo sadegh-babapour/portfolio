@@ -221,3 +221,81 @@ def size(well: Well) -> Sizing:
     return Sizing(well, sg, gradient, intake_psi, net_lift, friction, wellhead_head, tdh, pump,
                   head_per_stage, stages, efficiency, hydraulic_hp, brake_hp, motor_hp, amps, voltage,
                   forward, reverse, warnings)
+
+
+# --- running at other speeds (the drive's frequency) ----------------------------------------------
+# A variable-speed drive changes the motor's frequency. The pump laws (affinity laws) scale the
+# stage curve: rate ∝ Hz, head ∝ Hz², power ∝ Hz³; efficiency moves with the curve. The well's
+# inflow is a straight line through the two levels given: the static level at no flow and the
+# producing level at the design rate (a constant productivity index). Where the scaled pump curve
+# meets the system curve (inflow level + friction + wellhead head) is where the well settles.
+
+DESIGN_HZ = 60
+HZ_STEPS = (40, 45, 50, 55, 60, 65, 70)
+
+
+@dataclass(frozen=True)
+class Point:
+    hz: int
+    rate: float          # bbl/d
+    level: float         # producing fluid level, ft from surface
+    intake_psi: float
+    tdh: float           # ft
+    brake_hp: float
+    motor_load: float    # share of the motor's rating at this frequency
+    amps: float
+    warnings: list[str] = field(default_factory=list)
+
+
+def level_at(well: Well, rate: float) -> float:
+    """Fluid level (ft from surface) at a rate, on the straight inflow line through both levels."""
+    return well.static_level + (well.fluid_level - well.static_level) * rate / well.rate
+
+
+def operating_point(s: Sizing, hz: int) -> Point:
+    w, pump = s.well, s.pump
+    ratio = hz / DESIGN_HZ
+    tubing_id = TUBING[w.tubing][1]
+
+    def pump_head(q: float) -> float:
+        return s.stages * ratio ** 2 * pump.head(q / ratio)
+
+    def system_head(q: float) -> float:
+        return level_at(w, q) + friction_ft(q, tubing_id, w.pump_depth) + w.wellhead_psi / s.gradient
+
+    # The fluid can't be drawn below the intake: that rate is the most the well can give.
+    drawdown = w.fluid_level - w.static_level
+    inflow_max = w.rate * (w.pump_depth - w.static_level) / drawdown if drawdown > 0 else math.inf
+    high = min(pump.max_rate * ratio, inflow_max)
+    warnings = []
+    if pump_head(0) <= system_head(0):
+        rate = 0.0
+        warnings.append(f"At {hz} Hz the pump can't lift the fluid to surface: no flow.")
+    elif pump_head(high) > system_head(high):
+        rate = high  # the pump could move more than the well gives: it pumps off
+        warnings.append(f"At {hz} Hz the pump draws the fluid down to the intake: it pumps off and gas-locks.")
+    else:
+        low = 0.0
+        for _ in range(60):
+            mid = (low + high) / 2
+            low, high = (mid, high) if pump_head(mid) > system_head(mid) else (low, mid)
+        rate = low
+    level = level_at(w, rate)
+    intake = max(0.0, (w.pump_depth - level) * s.gradient)
+    tdh = system_head(rate)
+    efficiency = pump.efficiency(rate / ratio) if rate > 0 else pump.best_efficiency
+    brake = rate * tdh * s.sg * HYDRAULIC_HP_FACTOR / efficiency
+    rated = s.motor_hp * ratio  # a motor's rating scales with its frequency (constant volts per hertz)
+    volts = s.voltage * ratio
+    amps = brake * 745.7 / (math.sqrt(3) * volts * 0.85 * 0.88)
+    if 0 < intake < MIN_INTAKE_PSI and not any("pumps off" in x for x in warnings):
+        warnings.append(f"Intake pressure {intake:,.0f} psi at {hz} Hz: free gas and pump-off are likely.")
+    if brake > rated:
+        warnings.append(f"The motor is overloaded at {hz} Hz ({brake / rated:.0%} of its rating).")
+    if rate > 0 and not pump.low * ratio <= rate <= pump.high * ratio:
+        warnings.append(f"{rate:,.0f} bbl/d is outside the pump's range at {hz} Hz: wear from thrust.")
+    return Point(hz, rate, level, intake, tdh, brake, brake / rated, amps, warnings)
+
+
+def speed_table(s: Sizing) -> list[Point]:
+    return [operating_point(s, hz) for hz in HZ_STEPS]

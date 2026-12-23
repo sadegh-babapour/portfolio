@@ -1,0 +1,6 @@
+rive.js and rive.wasm: the Rive web runtime, npm package @rive-app/canvas 2.61.0, MIT licence
+(https://github.com/rive-app/rive-wasm). Copied unchanged from the npm tarball
+(sha512 integrity checked against the registry). Served from here so the page needs no CDN.
+
+esp.riv: the ESP animation, made in the owner's local Rive workspace (bizqlab-rive, contract
+contracts/esp.md revision 4b). Driven by static/esp.js through its view-model properties.

@@ -356,22 +356,53 @@ html[data-theme="dark"] .fc-v7 { --fc-v: #9887ef; } html[data-theme="dark"] .fc-
 .sp-eyebrow a { color: inherit; text-decoration: none; }
 .sp-eyebrow a:hover { text-decoration: underline; }
 .esp-hub .sp-card-link + .sp-card-link { margin-top: 0; padding-top: 0.2rem; }
-.esp-steps { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 1.25rem 0 0; padding: 0; list-style: none; }
-.esp-steps button { min-height: 36px; padding: 0.3rem 0.8rem; border: 1px solid var(--bq-line); border-radius: 999px; background: var(--bq-panel); color: var(--bq-ink); font: inherit; font-size: 0.88rem; cursor: pointer; }
-.esp-steps button b { margin-right: 0.25rem; color: var(--bq-blue); }
-.esp-steps button[aria-current] { border-color: var(--bq-blue); background: var(--bq-chip); font-weight: 700; }
 .esp-controls { margin-bottom: 1rem; }
-.esp-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.6rem; }
-.esp-buttons .sp-button { min-height: 38px; padding: 0.35rem 0.85rem; font-size: 0.9rem; cursor: pointer; }
-.esp-buttons .sp-button:disabled { opacity: 0.45; cursor: not-allowed; }
-.esp-buttons .esp-quiet { background: var(--bq-panel); color: var(--bq-ink); }
-.esp-status { min-height: 1.4em; margin: 0.4rem 0 0; font-size: 0.92rem; }
+.esp-buttons { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+.esp-step { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 40px; padding: 0.3rem 0.75rem 0.3rem 0.35rem; border: 1px solid var(--bq-line); border-radius: 999px; background: var(--bq-panel); color: var(--bq-ink); font: inherit; font-size: 0.88rem; cursor: pointer; }
+.esp-step b { display: inline-grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--bq-chip); color: var(--bq-blue); font-size: 0.8rem; }
+.esp-step:disabled { opacity: 0.45; cursor: not-allowed; }
+.esp-step.is-next { border-color: var(--bq-blue); box-shadow: 0 0 0 2px var(--bq-sky); font-weight: 700; }
+.esp-step.is-next b { background: var(--bq-blue); color: #fff; }
+.esp-step.is-done b { font-size: 0; }
+.esp-step.is-done b::before { content: "✓"; font-size: 0.85rem; }
+.esp-step.is-done:disabled { opacity: 0.85; }
+.esp-step.is-done b { background: var(--bq-blue); color: #fff; }
+.esp-step:focus-visible, .esp-reset:focus-visible { outline: 3px solid var(--bq-sky); outline-offset: 2px; }
+.esp-phase { padding: 0.05rem 0.4rem; border-radius: 6px; background: var(--bq-chip); font-family: ui-monospace, monospace; font-size: 0.78rem; font-style: normal; }
+.esp-next { min-height: 1.4em; margin: 0.65rem 0 0; font-weight: 600; }
+.esp-controls-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: 0.4rem; }
+.esp-reset { min-height: 40px; padding: 0.35rem 1rem; border: 1px solid #b45309; border-radius: 999px; background: #f59e0b; color: #1f1300; font: inherit; font-size: 0.88rem; font-weight: 700; cursor: pointer; }
+.esp-reset:hover:not(:disabled) { background: #fbbf24; }
+.esp-reset:disabled { border-color: var(--bq-line); background: var(--bq-chip); color: var(--bq-muted); font-weight: 600; opacity: 0.6; cursor: not-allowed; }
 .esp-stage { display: grid; gap: 1.25rem; align-items: start; }
-@media (min-width: 760px) { .esp-stage { grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); } }
+/* Picture beside the readings when the panel itself is wide enough (it shares the row with the form). */
+.esp-results { container-type: inline-size; container-name: esp; }
+@container esp (min-width: 740px) { .esp-stage { grid-template-columns: minmax(260px, 400px) minmax(0, 1fr); }
+  .esp-results .esp-figure { position: sticky; top: 84px; } }  /* the picture stays in view beside the readings */
 .esp-figure { margin: 0; }
 .esp-figure figcaption { font-size: 0.8rem; }
-.esp-tiles { margin-top: 0; }
-@media (min-width: 700px) { .esp-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.esp-tiles { margin-top: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 520px) { .esp-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.esp-tiles-note { margin: 0.35rem 0 1rem; font-size: 0.8rem; }
+.esp-note { margin: 0.75rem 0 0; padding-left: 0.6rem; border-left: 3px solid var(--bq-line); color: var(--bq-muted); font-size: 0.82rem; }
+.esp-runs tr.is-right { background: var(--bq-chip); font-weight: 700; }
+.esp-runs tr.is-right th::after { content: " ✓ right way"; color: var(--bq-blue); font-size: 0.8em; }
+.esp-runs tr.is-wrong th::after { content: " backwards"; color: var(--bq-muted); font-size: 0.8em; font-weight: 400; }
+.esp-speed { margin-top: 1.25rem; }
+.esp-speed h3 { margin: 0 0 0.35rem; font-size: 1.05rem; }
+.esp-speed > p { font-size: 0.9rem; }
+.esp-slider { display: flex; flex-direction: column; gap: 0.3rem; margin: 0.6rem 0; }
+.esp-slider[hidden] { display: none; }
+.esp-slider input { width: 100%; accent-color: var(--bq-blue); }
+.esp-speeds { font-size: 0.82rem; }
+.esp-speeds tr.is-design th::after { content: " design"; color: var(--bq-muted); font-size: 0.8em; font-weight: 400; }
+.esp-speeds tr.is-current { background: var(--bq-chip); font-weight: 700; }
+.esp-flag { color: var(--bq-amber); cursor: help; }
+.esp-point-warn { margin: 0.4rem 0; padding-left: 0.6rem; border-left: 3px solid var(--bq-amber); font-size: 0.88rem; }
+.esp-point-warn:empty { display: none; }
+.esp-more { margin: 0 0 1rem; }
+.esp-more summary { margin-bottom: 0.6rem; color: var(--bq-blue); font-size: 0.9rem; font-weight: 600; cursor: pointer; }
+.esp-cards-title { margin: 1.75rem 0 0; font-size: 1.2rem; }
 .esp-check { margin-top: 1rem; }
 .esp-check h3 { margin: 0 0 0.35rem; font-size: 1.05rem; }
 .esp-check > p { font-size: 0.9rem; }
@@ -420,3 +451,41 @@ rect.esp-level-producing { opacity: 0.75; }
   .esp-string { transition: none; }
   .esp-page[data-state~="powered"] .esp-spin, .esp-page[data-state~="producing"] .esp-flow { animation: none; }
 }
+/* The Rive animation (static/esp.js) takes the drawing's place once it has loaded. */
+.esp-rive { display: none; width: 100%; max-width: 280px; aspect-ratio: 1 / 2; margin: 0 auto; }
+.esp-page.has-rive .esp-rive { display: block; }
+.esp-page.has-rive .esp-well { display: none; }
+
+/* Round 3: the intro and form on the left, the panel up top on the right; compact form; depth labels. */
+.sp-wrap.esp-page { max-width: 1440px; }
+.esp-layout { display: grid; gap: 1.25rem; align-items: start; }
+.esp-layout > * { min-width: 0; }
+.esp-left .fc-form { margin-top: 1.25rem; }
+@media (min-width: 1100px) {
+  .esp-layout { grid-template-columns: 340px minmax(0, 1fr); }
+  .esp-left h1 { font-size: 2rem; }
+  .esp-left .sp-lede { font-size: 1rem; }
+  .esp-left .fc-form { position: static; }
+}
+.esp-form-note { margin: 0 0 0.6rem; color: var(--bq-muted); font-size: 0.8rem; }
+.esp-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 0.75rem; align-items: end; }
+.esp-fields .fc-field { margin-bottom: 0.55rem; font-size: 0.85rem; }
+.esp-fields .fc-field input, .esp-fields .fc-field select { min-height: 38px; padding: 0.3rem 0.5rem; }
+.esp-page .fc-form fieldset { margin-bottom: 0.4rem; }
+.esp-tiles .fc-tile b { white-space: nowrap; }
+.esp-tiles .fc-tile span { font-size: 0.78rem; }
+.esp-card td { text-align: right; white-space: nowrap; }
+.esp-card th { padding-right: 0.75rem; }
+.esp-figure { max-width: 400px; }
+.esp-figure { position: relative; }  /* anchors the depth labels; sticky (wide panel) does too */
+.esp-page.has-rive .esp-rive { width: calc(100% - 116px); max-width: 280px; margin: 0; }
+.esp-tags { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
+.esp-tag polyline { fill: none; stroke: var(--bq-muted); stroke-width: 1; }
+.esp-tag circle { fill: var(--bq-ink); }
+.esp-tag text { fill: var(--bq-ink); font: 600 11px system-ui, sans-serif; }
+.esp-tag-producing text, .esp-tag-static text { fill: var(--bq-muted); }
+.esp-how .fc-how-grid h3 { margin: 0 0 0.35rem; font-size: 1.05rem; }
+.esp-how .fc-how-grid p { margin: 0; color: var(--bq-muted); }
+@media (min-width: 900px) { .esp-how .fc-how-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 1300px) { .esp-how .fc-how-grid { grid-template-columns: repeat(4, 1fr); } }
+@media (max-width: 560px) { .esp-card td { white-space: normal; } }

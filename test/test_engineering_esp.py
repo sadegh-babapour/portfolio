@@ -111,6 +111,56 @@ class WarningTests(unittest.TestCase):
         self.assertEqual(size(Well()).warnings, [])
 
 
+class SpeedTests(unittest.TestCase):
+    """The drive frequency: pump laws on the stage curve, a straight-line inflow, the operating point."""
+
+    def setUp(self):
+        self.s = size(Well())
+        self.table = {p.hz: p for p in esp.speed_table(self.s)}
+
+    def test_design_speed_gives_about_the_design_rate(self):
+        p = self.table[esp.DESIGN_HZ]
+        self.assertAlmostEqual(p.rate, Well().rate, delta=0.03 * Well().rate)  # stages are rounded up
+        self.assertAlmostEqual(p.level, esp.level_at(Well(), p.rate))
+
+    def test_inflow_line_passes_through_both_levels(self):
+        w = Well()
+        self.assertEqual(esp.level_at(w, 0), w.static_level)
+        self.assertEqual(esp.level_at(w, w.rate), w.fluid_level)
+
+    def test_faster_means_more_rate_lower_level_more_load(self):
+        points = [self.table[hz] for hz in esp.HZ_STEPS]
+        for slow, fast in zip(points, points[1:]):
+            self.assertGreater(fast.rate, slow.rate)
+            self.assertGreater(fast.level, slow.level)
+            self.assertLess(fast.intake_psi, slow.intake_psi)
+            self.assertGreater(fast.motor_load, slow.motor_load)
+
+    def test_operating_point_balances_pump_and_system(self):
+        w, s = self.s.well, self.s
+        for hz in (45, 60, 70):
+            p = self.table[hz]
+            ratio = hz / esp.DESIGN_HZ
+            pump = s.stages * ratio ** 2 * s.pump.head(p.rate / ratio)
+            self.assertAlmostEqual(pump, p.tdh, delta=1.0)  # ft
+            self.assertAlmostEqual(p.tdh, p.level + esp.friction_ft(p.rate, esp.TUBING[w.tubing][1], w.pump_depth)
+                                   + w.wellhead_psi / s.gradient, places=6)
+
+    def test_pump_laws(self):
+        pump = self.s.pump
+        # Head at the scaled rate scales with the square of speed.
+        self.assertAlmostEqual((50 / 60) ** 2 * pump.head(1000), (50 / 60) ** 2 * pump.head(1000 * 60 / 60))
+        slow = esp.operating_point(self.s, 30)  # too slow to reach surface
+        self.assertEqual(slow.rate, 0)
+        self.assertTrue(any("no flow" in x for x in slow.warnings))
+
+    def test_pump_off_when_the_well_cant_keep_up(self):
+        tight = size(Well(fluid_level=6200))  # little room above the intake
+        p = esp.operating_point(tight, 70)
+        self.assertTrue(any("pumps off" in x or "Intake pressure" in x for x in p.warnings), p.warnings)
+        self.assertLessEqual(p.level, tight.well.pump_depth + 1e-6)
+
+
 class PageTests(unittest.TestCase):
     def setUp(self):
         api.limiter.hits.clear()
@@ -124,7 +174,11 @@ class PageTests(unittest.TestCase):
         self.assertEqual(html.count("<tr><th>Turning the right way</th>"), 1)
         self.assertIn("<svg class=\"esp-well\"", html)
         self.assertIn("/static/esp.js", html)
-        self.assertRegex(html, r'class="esp-steps"[^>]*hidden')  # the JS-only parts start hidden
+        self.assertRegex(html, r'class="esp-controls"[^>]*hidden')  # the JS-only parts start hidden
+        self.assertRegex(html, r'class="esp-slider"[^>]*hidden')
+        self.assertIn('<details class="esp-more">', html)  # less important settings folded
+        self.assertEqual(html.count('class="esp-step"'), 7)
+        self.assertIn("About rotation", html)
 
     def test_query_settings_are_used(self):
         html = page.esp_page(request(query=b"rate=3000&tubing=3.5&water_cut=")).body.decode()
@@ -144,7 +198,8 @@ class PageTests(unittest.TestCase):
         html = response.body.decode()
         self.assertEqual(response.status_code, 200)
         data = json.loads(unescape(re.search(r'data-esp="([^"]+)"', html)[1]))
-        self.assertEqual(set(data), {"forward", "reverse", "rate", "water_cut", "depths"})
+        self.assertEqual(set(data), {"forward", "reverse", "rate", "water_cut", "depths", "points"})
+        self.assertEqual([p["hz"] for p in data["points"]], list(esp.HZ_STEPS))
         self.assertEqual(data["depths"], {"perf": 7000, "pump": 6500, "producing": 4500, "static": 1500})
         self.assertGreater(data["forward"]["shut_in"], data["reverse"]["shut_in"])
         bad = page.esp_results(page.EspRequest(fluid_level=7000), request())

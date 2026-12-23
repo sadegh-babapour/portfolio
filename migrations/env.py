@@ -11,7 +11,7 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool, text
 
-from app import runtime_db, runtime_state
+from app import db_timezone, runtime_db, runtime_state
 from app.contact.config import ContactSettings
 from app.contact.models import Base, PORTFOLIO_SCHEMA
 from app.runtime_env import RuntimeConfigError
@@ -66,12 +66,23 @@ def _connectable():
     )
 
 
+def _log_timezone_check(connection) -> None:
+    # Read-only and never fatal: one line in the deploy log (app/db_timezone.py).
+    try:
+        print(db_timezone.check(connection), flush=True)
+        connection.commit()
+    except Exception as exc:  # noqa: BLE001 - a failed check must not block a deploy
+        connection.rollback()
+        print(f"tz check skipped: {type(exc).__name__}", flush=True)
+
+
 def run_migrations_online() -> None:
     _refuse_target_overrides()
     connectable = _connectable()
     with connectable.connect() as connection:
         connection.execute(text(f"CREATE SCHEMA IF NOT EXISTS {PORTFOLIO_SCHEMA}"))
         connection.commit()
+        _log_timezone_check(connection)
         context.configure(
             connection=connection,
             target_metadata=target_metadata,

@@ -41,7 +41,8 @@ PAGES_STYLESHEET = STATIC_DIR / "pages.css"
 
 
 def versioned_static(path: Path) -> str:
-    return f"/static/{path.name}?v=" + hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+    """The file's URL with a content hash, so a changed file is never served stale."""
+    return f"/static/{path.relative_to(STATIC_DIR).as_posix()}?v=" + hashlib.sha256(path.read_bytes()).hexdigest()[:12]
 
 
 def footer_html() -> str:

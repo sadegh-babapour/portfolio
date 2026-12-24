@@ -68,6 +68,16 @@ class HomePageTests(unittest.TestCase):
         css = static_site.PAGES_STYLESHEET.read_text(encoding="utf-8")
         self.assertIn("prefers-reduced-motion: reduce", css)
 
+    def test_the_video_files_exist_and_load_only_through_the_script(self):
+        for theme in ("dark", "light"):
+            for kind, suffix in (("video", "mp4"), ("still", "jpg")):
+                url = re.search(rf'data-{theme}-{kind}="/static/([^"?]+)\?v=[0-9a-f]{{12}}"', self.html)
+                self.assertIsNotNone(url, f"{theme} {kind}")
+                self.assertEqual(url.group(1), f"hero/home-hero-{theme}.{suffix}")
+                self.assertTrue((static_site.STATIC_DIR / url.group(1)).is_file())
+        self.assertRegex(self.html, r'<script src="/static/home-hero\.js\?v=[0-9a-f]{12}" defer>')
+        self.assertNotIn("<video", self.html)  # so no browser fetches both themes
+
 
 class RenderPageTests(unittest.TestCase):
     def test_titles_and_descriptions_are_escaped(self):

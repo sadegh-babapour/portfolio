@@ -7,11 +7,12 @@ the /privacy link when editing.
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 
 from fastapi import Request
 from nicegui import app as fastapi_app
 
-from app.pages.static_site import render_page, site_url
+from app.pages.static_site import STATIC_DIR, render_page, site_url, versioned_static
 
 DESCRIPTION = (
     "Bizqlab builds data pipelines, dashboards and workflow automation that keep running: "
@@ -75,6 +76,22 @@ PIPELINE_SVG = """
 </svg>
 """
 
+
+@lru_cache(maxsize=1)
+def _hero_media() -> str:
+    """The picture: the drawing above, plus the files static/home-hero.js lays over it.
+
+    Without JavaScript, or if a file fails to load, the drawing stays.
+    """
+    files = " ".join(
+        f'data-{theme}-{kind}="{versioned_static(STATIC_DIR / "hero" / f"home-hero-{theme}.{suffix}")}"'
+        for theme in ("dark", "light") for kind, suffix in (("video", "mp4"), ("still", "jpg"))
+    )
+    script = versioned_static(STATIC_DIR / "home-hero.js")
+    return (f'<div class="sp-hero-media" aria-hidden="true" {files}>{PIPELINE_SVG}</div>'
+            f'<script src="{script}" defer></script>')
+
+
 SERVICES = (
     (
         "Data pipelines and automation",
@@ -124,7 +141,7 @@ def _body() -> str:
         <a class="sp-button" href="/projects">See the work</a>
       </div>
     </div>
-    <div class="sp-hero-art">{PIPELINE_SVG}</div>
+    <div class="sp-hero-art">{_hero_media()}</div>
   </div>
 </section>
 

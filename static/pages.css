@@ -97,9 +97,13 @@
 .sp-body .sp-footer a { color: var(--bq-muted); text-decoration: none; }
 .sp-body .sp-footer a:hover { color: var(--bq-ink); }
 
-/* The home pipeline drawing. */
+/* The home pipeline drawing, and the video or still laid over it (static/home-hero.js). */
 .sp-hero-art { display: flex; justify-content: center; }
-.sp-pipeline { width: 100%; max-width: 360px; height: auto; }
+.sp-hero-media { position: relative; width: 100%; max-width: 360px; }
+.sp-pipeline { display: block; width: 100%; height: auto; }
+.sp-hero-layer { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
+.has-media .sp-hero-layer { opacity: 1; }
+.has-media .sp-pipeline { visibility: hidden; }
 .sp-pipeline .sp-sources rect { fill: var(--bq-chip); stroke: var(--bq-blue); stroke-width: 2; }
 .sp-pipeline .sp-links path { fill: none; stroke: var(--bq-line); stroke-width: 2.5; stroke-dasharray: 4 6; }
 .sp-pipeline .sp-db path, .sp-pipeline .sp-db ellipse { fill: var(--bq-panel); stroke: var(--bq-blue); stroke-width: 2.5; }
